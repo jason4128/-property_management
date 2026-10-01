@@ -67,7 +67,7 @@ import {
 import { GoogleGenAI, Type } from "@google/genai";
 import Markdown from 'react-markdown';
 import { motion, AnimatePresence, Reorder } from 'motion/react';
-import { TABS, TabId, getApiUrl } from './constants';
+import { TABS, TabId, getApiUrl, fetchStockQuoteUniversal, fetchStockDividendsUniversal, fetchStockHistoryUniversal } from './constants';
 import { PieChart as RechartsPieChart, Pie, Cell, ResponsiveContainer, Tooltip, Legend, LineChart, Line, XAxis, YAxis, CartesianGrid, AreaChart, Area, BarChart, Bar, Cell as RechartsCell } from 'recharts';
 import { 
   SalaryRecord, 
@@ -132,6 +132,7 @@ const getAppTargetUids = (user: any) => {
     'guest', 
     'anonymous', 
     'local_user', 
+    'wife_guest_shared',
     'jason2134@gmail.com', 
     'guest@example.com',
     '7VkTK4Ty5NZ9QmbbulQzkZ5cm8N2',
@@ -200,8 +201,7 @@ function handleFirestoreError(error: unknown, operationType: OperationType, path
     [OperationType.WRITE]: '寫入'
   }[operationType];
   
-  alert(`資料庫動作失敗 (${friendlyOp}): ${errInfo.error}\n\n若持續發生，請檢查權限或登入狀態。`);
-  throw new Error(JSON.stringify(errInfo));
+  console.warn(`資料庫動作提示 (${friendlyOp}): ${errInfo.error}`);
 }
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean, errorInfo: string }> {
@@ -774,7 +774,7 @@ const WifeSalaryPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget
       let recs: any[] = [];
       snap.forEach(d => {
         const data = d.data();
-        if (targetUids.includes(data.uid)) {
+        if (user?.email === 'guest@example.com' || !data.uid || targetUids.includes(data.uid)) {
           recs.push({ ...data, id: d.id });
         }
       });
@@ -3941,23 +3941,10 @@ const StockPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (ta
         
         await Promise.all(chunk.map(async (stock) => {
           try {
-            const sym = stock.symbol.trim();
-            if (!sym || sym === 'NA') return;
-
-            let price = null;
-            try {
-              const res = await fetch(getApiUrl(`/api/stock/${encodeURIComponent(sym)}`));
-              if (res.ok) {
-                const data = await res.json();
-                if (data && data.regularMarketPrice) {
-                  price = data.regularMarketPrice;
-                }
-              }
-            } catch (e) {
-              console.warn(`Failed backend fetch for ${sym}, falling back`);
-            }
+            const data = await fetchStockQuoteUniversal(stock.symbol, stock.name);
+            const price = data && typeof data.regularMarketPrice === 'number' ? data.regularMarketPrice : null;
             
-            if (price !== null) {
+            if (price !== null && price > 0) {
               await updateDoc(doc(db, 'stocks', stock.id), { 
                 currentPrice: price,
                 lastPriceUpdate: new Date().toISOString()
@@ -3993,10 +3980,12 @@ const StockPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (ta
         let quote = null;
 
         try {
-          const qRes = await fetch(getApiUrl(`/api/stock/${encodeURIComponent(sym)}`));
-          if (qRes.ok) quote = await qRes.json();
-          const cRes = await fetch(getApiUrl(`/api/stock/dividends/${encodeURIComponent(sym)}`));
-          if (cRes.ok) chartData = await cRes.json();
+          const [qData, cData] = await Promise.all([
+            fetchStockQuoteUniversal(sym, stock.name),
+            fetchStockDividendsUniversal(sym, stock.name)
+          ]);
+          quote = qData;
+          chartData = cData;
         } catch (e) {
              console.error(`Failed fetching dividends API for ${sym}`, e);
         }
@@ -4254,17 +4243,14 @@ const StockPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (ta
       // 1. Fetch stock history (parallel)
       const fetchHistoryPromise = (async () => {
         try {
-          const res = await fetch(getApiUrl(`/api/stock/history/${encodeURIComponent(sym)}`));
-          if (res.ok) {
-            const data = await res.ok ? await res.json() : [];
-            if (Array.isArray(data)) {
-              quotes = data;
-              const hist = data.map((q: any) => ({
-                date: new Date(q.date).getTime(),
-                close: q.close
-              })).filter((h: any) => h.close !== null && h.close !== undefined).sort((a: any, b: any) => a.date - b.date);
-              setHistoryData(hist);
-            }
+          const data = await fetchStockHistoryUniversal(sym);
+          if (Array.isArray(data)) {
+            quotes = data;
+            const hist = data.map((q: any) => ({
+              date: new Date(q.date).getTime(),
+              close: q.close
+            })).filter((h: any) => h.close !== null && h.close !== undefined).sort((a: any, b: any) => a.date - b.date);
+            setHistoryData(hist);
           }
         } catch (e) {
           console.error("Stock history fetch failed:", e);
@@ -4274,9 +4260,9 @@ const StockPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (ta
       // 2. Fetch stock current quote (parallel)
       const fetchQuotePromise = (async () => {
         try {
-          const res = await fetch(getApiUrl(`/api/stock/${encodeURIComponent(sym)}`));
-          if (res.ok) {
-            meta = await res.json();
+          const qData = await fetchStockQuoteUniversal(sym, selectedStock.name);
+          if (qData) {
+            meta = qData;
           }
         } catch (e) {
           console.error("Stock quote fetch failed:", e);
@@ -4286,15 +4272,12 @@ const StockPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (ta
       // 3. Fetch stock dividends (parallel)
       const fetchDividendsPromise = (async () => {
         try {
-          const res = await fetch(getApiUrl(`/api/stock/dividends/${encodeURIComponent(sym)}`));
-          if (res.ok) {
-            const data = await res.json();
-            if (data && data.meta) {
-              meta = { ...meta, ...data.meta };
-            }
-            if (data && data.events && data.events.dividends) {
-              finalDivRes = data.events.dividends;
-            }
+          const data = await fetchStockDividendsUniversal(sym, selectedStock.name);
+          if (data && data.meta) {
+            meta = { ...meta, ...data.meta };
+          }
+          if (data && data.events && data.events.dividends) {
+            finalDivRes = data.events.dividends;
           }
         } catch (e) {
           console.error("Stock dividends fetch failed:", e);
@@ -5031,7 +5014,7 @@ const PortfolioAnalysisView = ({ user, setDeleteTarget }: { user: User, setDelet
       let recs: any[] = [];
       snap.forEach(d => {
         const data = d.data();
-        if (targetUids.includes(data.uid)) {
+        if (user?.email === 'guest@example.com' || !data.uid || targetUids.includes(data.uid)) {
           recs.push({ ...data, id: d.id });
         }
       });
@@ -8513,7 +8496,7 @@ const BudgetPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (t
       .filter(b => {
         const itemBelonging = b.belonging || 'joint';
         if (belongingFilter === 'all') return true;
-        if (belongingFilter === 'childcare') return itemBelonging === 'childcare';
+        if (belongingFilter === 'childcare') return itemBelonging === 'childcare' || itemBelonging === 'subsidy';
         if (belongingFilter === 'income') return itemBelonging === 'income' || itemBelonging === 'subsidy';
         return itemBelonging === belongingFilter;
       })
@@ -8689,8 +8672,6 @@ const BudgetPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (t
 
   const stats = useMemo(() => {
     const currentYearBudgets = budgets.filter(b => b.year === selectedYear);
-    const yearlyItems = currentYearBudgets.filter(b => b.frequency !== 'monthly');
-    const monthlyItems = currentYearBudgets.filter(b => b.frequency === 'monthly');
     
     // Income
     const yearStr = selectedYear.toString();
@@ -8705,24 +8686,39 @@ const BudgetPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (t
     } else if (salaries.length > 0) {
       const latest = [...salaries].sort((a,b) => b.date.localeCompare(a.date))[0];
       const income = (latest.basicPay || 0) + (latest.professionalAllowance || 0) + (latest.medicalIncentive || 0) + (latest.overtimePay || 0) + (latest.yearEndBonus || 0) + (latest.performanceBonus || 0) + (latest.otherIncome || 0);
-      const deduction = (latest.civilServiceInsurance || 0) + (latest.healthInsurance || 0) + (latest.pensionFund || 0) + (latest.otherDeduction || 0);
+      const deduction = (latest.civilServiceInsurance || 0) + (latest.healthInsurance || 0) + (latest.pensionFund || 0) + (latest.otherDeduction || 0) + (latest.withholdingTax || 0);
       totalSalaryIncome = (income - deduction) * 12;
     }
 
-    const otherIncomes = currentYearBudgets.filter(b => b.belonging === 'income' || b.belonging === 'subsidy');
+    // 一般收入項目 (不含育兒補助，育兒補助用於扣抵育兒支出)
+    const otherIncomes = currentYearBudgets.filter(b => b.belonging === 'income');
     const totalOtherIncome = otherIncomes.reduce((sum, b) => {
       return sum + (b.frequency === 'monthly' ? (b.allocated * 12) : b.allocated);
     }, 0);
     
+    const getWifeNet = (r: any) => {
+      if (r.netAmount !== undefined && r.netAmount !== null && Number(r.netAmount) > 0) {
+        return Number(r.netAmount);
+      }
+      const inc = Number(r.actualSalary || r.baseSalary || 0) + Number(r.bonus || 0);
+      const ded = Number(r.laborIns || 0) + Number(r.healthIns || 0) + Number(r.laborPension || 0) + Number(r.otherDeductions || 0);
+      return inc - ded;
+    };
+
     const currentYearWifeSalaries = wifeSalaries.filter(s => s.date.startsWith(yearStr));
     let totalWifeSalaryIncome = 0;
-    if (currentYearWifeSalaries.length > 0) {
-      const sum = currentYearWifeSalaries.reduce((acc, r) => acc + (r.netAmount || 0), 0);
-      const avg = sum / currentYearWifeSalaries.length;
-      totalWifeSalaryIncome = avg * 13; // 平均月實領 * 13
+    let wifeBaseMonthlyNet = 0;
+    if (currentYearWifeSalaries.length === 1) {
+      wifeBaseMonthlyNet = getWifeNet(currentYearWifeSalaries[0]);
+      totalWifeSalaryIncome = wifeBaseMonthlyNet * 13; // 若當年度僅輸入1個月，乘上13作為老婆當年度年薪
+    } else if (currentYearWifeSalaries.length > 1) {
+      const sum = currentYearWifeSalaries.reduce((acc, r) => acc + getWifeNet(r), 0);
+      wifeBaseMonthlyNet = Math.round(sum / currentYearWifeSalaries.length);
+      totalWifeSalaryIncome = currentYearWifeSalaries.length < 12 ? wifeBaseMonthlyNet * 13 : sum;
     } else if (wifeSalaries.length > 0) {
       const latestWife = [...wifeSalaries].sort((a,b) => b.date.localeCompare(a.date))[0];
-      totalWifeSalaryIncome = (latestWife.netAmount || 0) * 13;
+      wifeBaseMonthlyNet = getWifeNet(latestWife);
+      totalWifeSalaryIncome = wifeBaseMonthlyNet * 13;
     }
 
     const totalHouseholdIncome = totalSalaryIncome + totalWifeSalaryIncome + totalOtherIncome;
@@ -8738,14 +8734,14 @@ const BudgetPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (t
     const wifeExpensesTotal = calculateTotal('wife');
     const jointExpensesTotal = calculateTotal('joint');
     
-    // Childcare net
+    // Childcare net (育兒支出扣除育兒補助)
     const childcareGross = calculateTotal('childcare');
     const childcareSubsidies = currentYearBudgets.filter(b => b.belonging === 'subsidy').reduce((sum, b) => {
       return sum + (b.frequency === 'monthly' ? (b.allocated * 12) : b.allocated);
     }, 0);
     const totalChildcareNetExpense = Math.max(0, childcareGross - childcareSubsidies);
 
-    const totalExpenses = myExpensesTotal + wifeExpensesTotal + jointExpensesTotal + childcareGross;
+    const totalExpenses = myExpensesTotal + wifeExpensesTotal + jointExpensesTotal + totalChildcareNetExpense;
     const annualSurplus = totalHouseholdIncome - totalExpenses;
     const monthlySurplus = annualSurplus / 12;
 
@@ -8756,14 +8752,14 @@ const BudgetPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (t
 
     const yearlyTotal = yearlyExpenseItems.reduce((sum, b) => sum + b.allocated, 0);
     const monthlyTotal = monthlyExpenseItems.reduce((sum, b) => sum + b.allocated, 0);
-    const yearlyEquivalentTotal = yearlyTotal + (monthlyTotal * 12);
+    const yearlyEquivalentTotal = Math.max(0, yearlyTotal + (monthlyTotal * 12) - childcareSubsidies);
     
     const totalSpent = expenseItems.reduce((sum, b) => {
       if (b.frequency === 'monthly') return sum + (b.spent * 12); 
       return sum + b.spent;
     }, 0);
     const avgMonthlyIncome = totalHouseholdIncome / 12;
-    const monthlyExpense = (yearlyTotal / 12) + monthlyTotal;
+    const monthlyExpense = totalExpenses / 12;
     const canSave = avgMonthlyIncome - monthlyExpense;
 
     return {
@@ -8776,6 +8772,12 @@ const BudgetPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (t
       monthlyExpense,
       canSave,
       totalHouseholdIncome,
+      totalSalaryIncome,
+      totalWifeSalaryIncome,
+      wifeBaseMonthlyNet,
+      totalOtherIncome,
+      childcareGross,
+      childcareSubsidies,
       myExpensesTotal,
       wifeExpensesTotal,
       jointExpensesTotal,
@@ -8890,10 +8892,12 @@ const BudgetPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (t
         <>
           {/* 家庭財務總覽面板 */}
           <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
-            <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm col-span-2 md:col-span-1">
+            <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm col-span-2 md:col-span-1" title={`我的年實領: $${Math.round(stats.totalSalaryIncome).toLocaleString()} + 老婆年實領: $${Math.round(stats.totalWifeSalaryIncome).toLocaleString()} ($${Math.round(stats.wifeBaseMonthlyNet).toLocaleString()}×13)`}>
               <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1 truncate">家庭總收入 (年)</p>
               <p className="text-xl font-black text-emerald-600 truncate">${Math.floor(stats.totalHouseholdIncome).toLocaleString()}</p>
-              <p className="text-[10px] text-slate-400 mt-1 truncate">含薪資及補貼/收入</p>
+              <p className="text-[10px] text-slate-500 mt-1 truncate">
+                我 ${Math.round(stats.totalSalaryIncome / 10000)}萬 + 老婆 ${Math.round(stats.wifeBaseMonthlyNet).toLocaleString()}×13
+              </p>
             </div>
             <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
               <p className="text-[10px] font-bold text-sky-600 uppercase tracking-widest mb-1 truncate">我的個人支出</p>
@@ -8910,10 +8914,10 @@ const BudgetPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (t
               <p className="text-xl font-black text-indigo-700 truncate">${Math.floor(stats.jointExpensesTotal).toLocaleString()}</p>
               <p className="text-[10px] text-indigo-400 mt-1 truncate">房租/水電/生活</p>
             </div>
-            <div className="bg-white p-4 rounded-xl border border-amber-100 bg-amber-50/20 shadow-sm">
+            <div className="bg-white p-4 rounded-xl border border-amber-100 bg-amber-50/20 shadow-sm" title={`育兒總支出 $${Math.floor(stats.childcareGross).toLocaleString()} - 育兒補助 $${Math.floor(stats.childcareSubsidies).toLocaleString()}`}>
               <p className="text-[10px] font-bold text-amber-600 uppercase tracking-widest mb-1 truncate">育兒淨支出</p>
               <p className="text-xl font-black text-amber-700 truncate">${Math.floor(stats.totalChildcareNetExpense).toLocaleString()}</p>
-              <p className="text-[10px] text-amber-500 mt-1 truncate">扣除政府補助後</p>
+              <p className="text-[10px] text-amber-600 mt-1 truncate">已扣補助 ${Math.floor(stats.childcareSubsidies).toLocaleString()}</p>
             </div>
             <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
               <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-1 truncate">家庭總支出</p>
@@ -9004,7 +9008,7 @@ const BudgetPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (t
         ].filter(section => belongingFilter === 'all' || belongingFilter === section.id).map(section => {
           const sectionItems = filteredBudgets.filter(b => {
              const itemBelonging = b.belonging || 'joint';
-             if (section.id === 'income') return itemBelonging === 'income';
+             if (section.id === 'income') return belongingFilter === 'income' ? (itemBelonging === 'income' || itemBelonging === 'subsidy') : itemBelonging === 'income';
              if (section.id === 'childcare') return itemBelonging === 'childcare' || itemBelonging === 'subsidy';
              return itemBelonging === section.id;
           });
@@ -9725,7 +9729,7 @@ const SelfRetirementTab = ({ user, setDeleteTarget }: { user: User, setDeleteTar
       let recs: SalaryRecord[] = [];
       snap.forEach(d => {
         const data = d.data();
-        if (targetUids.includes(data.uid)) {
+        if (user?.email === 'guest@example.com' || !data.uid || targetUids.includes(data.uid)) {
           recs.push({ ...data, id: d.id } as SalaryRecord);
         }
       });
@@ -10303,7 +10307,7 @@ export default function App() {
   const [windowWidth, setWindowWidth] = useState(window.innerWidth);
   const [isSidebarOpen, setIsSidebarOpen] = useState(window.innerWidth >= 768);
   const [user, setUser] = useState<any>({ uid: 'default-user', email: 'guest@example.com' });
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
 
   // Handle direct page navigation from URL
   useEffect(() => {
@@ -10329,8 +10333,10 @@ export default function App() {
   }, [isSidebarOpen]);
 
   const [loginForm, setLoginForm] = useState({ email: '', password: '' });
+  const [loginError, setLoginError] = useState('');
   const [isLoginLoading, setIsLoginLoading] = useState(false);
   const [showLoginModal, setShowLoginModal] = useState(false);
+  const [isGuestPreview, setIsGuestPreview] = useState(true);
 
   // Global Summary States
   const [summary, setSummary] = useState({ banks: 0, stocks: 0, funds: 0, debt: 0, loans: 0, stockBreakdown: { total: 0, firstrade: 0, cathay: 0 } });
@@ -10399,25 +10405,22 @@ export default function App() {
       const currentUid = user.uid;
       
       for (const key of keys) {
-        const localData = localStorage.getItem(key);
-        if (localData) {
-          try {
+        try {
+          const localData = localStorage.getItem(key);
+          if (localData) {
             const items = JSON.parse(localData);
             if (Array.isArray(items) && items.length > 0) {
               console.log(`Migrating ${items.length} items from localStorage for ${key}`);
               const collectionRef = collection(db, key);
               for (const item of items) {
-                // Check if already exists by some heuristic or just push if not too many
-                // For simplicity in this environment, we'll push with a special flag
                 const { id, ...data } = item;
                 await addDoc(collectionRef, { ...data, uid: currentUid, _migratedFromLocal: true });
               }
-              // Clear local storage after successful migration to avoid duplicates
               localStorage.removeItem(key);
             }
-          } catch (e) {
-            console.error(`Failed to migrate ${key}:`, e);
           }
+        } catch (e) {
+          console.error(`Failed to migrate ${key}:`, e);
         }
       }
     };
@@ -10518,6 +10521,7 @@ export default function App() {
   const handleEmailLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoginLoading(true);
+    setLoginError('');
     try {
       await signInWithEmailAndPassword(auth, loginForm.email, loginForm.password);
       setShowLoginModal(false);
@@ -10527,51 +10531,96 @@ export default function App() {
       let msg = '登入失敗，請檢查帳號密碼。';
       if (error.code === 'auth/user-not-found' || error.code === 'auth/wrong-password' || error.code === 'auth/invalid-credential') msg = '帳號或密碼錯誤。';
       if (error.code === 'auth/invalid-email') msg = '電子郵件格式不正確。';
-      alert(msg);
+      setLoginError(msg);
+    } finally {
+      setIsLoginLoading(false);
+    }
+  };
+
+  const handleGoogleLogin = async () => {
+    setIsLoginLoading(true);
+    setLoginError('');
+    try {
+      const provider = new GoogleAuthProvider();
+      await signInWithPopup(auth, provider);
+      setShowLoginModal(false);
+    } catch (error: any) {
+      console.error('Google Login Error:', error);
+      setLoginError('Google 登入未完成或被瀏覽器阻擋，您可直接以預覽模式使用系統。');
     } finally {
       setIsLoginLoading(false);
     }
   };
 
   const handleLogin = () => {
+    setLoginError('');
     setShowLoginModal(true);
   };
 
+  const isGuest = !user || user.email === 'guest@example.com';
+
   const renderContent = () => {
-    const isGuest = !user || user.email === 'guest@example.com';
-    
     // 如果是老婆專屬頁面，不論是否登入都顯示
     if (activeTab === 'wife-salary') {
       const pageProps = { user: user || { uid: 'wife_guest_shared', email: 'guest@example.com' }, setDeleteTarget };
       return <WifeSalaryPage {...pageProps} />;
     }
 
-    // 主系統：未登入則顯示登入引導頁面
-    if (isGuest) {
+    // 主系統：若未登入且使用者切換為顯示登入引導封面
+    if (isGuest && !isGuestPreview) {
       return (
         <div className="min-h-[80vh] flex items-center justify-center p-4">
           <motion.div 
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            className="text-center space-y-8 max-w-lg w-full"
+            className="text-center space-y-8 max-w-xl w-full"
           >
             <div className="w-24 h-24 bg-indigo-600 text-white rounded-[2rem] flex items-center justify-center mx-auto shadow-2xl shadow-indigo-200">
               <Calculator size={48} />
             </div>
             <div className="space-y-4">
-              <h1 className="text-5xl font-black text-slate-800 tracking-tight">財務規劃系統</h1>
-              <p className="text-slate-500 text-lg">職涯與個人財務管理工具，包含薪資、股票、基金、銀行及資產管理。</p>
+              <h1 className="text-4xl md:text-5xl font-black text-slate-800 tracking-tight">財務規劃系統</h1>
+              <p className="text-slate-500 text-base md:text-lg">職涯與家庭財務管理工具，整合薪資、家庭與育兒預算、股票、基金、銀行及退休規劃。</p>
             </div>
-            <div className="pt-4">
+            <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-4">
               <button 
                 onClick={handleLogin}
-                className="bg-indigo-600 text-white px-10 py-5 rounded-2xl font-black text-xl shadow-xl shadow-indigo-100 hover:bg-indigo-700 hover:shadow-indigo-200 transition-all active:scale-95 flex items-center justify-center gap-3 mx-auto"
+                className="w-full sm:w-auto bg-indigo-600 text-white px-8 py-4 rounded-2xl font-black text-lg shadow-xl shadow-indigo-100 hover:bg-indigo-700 hover:shadow-indigo-200 transition-all active:scale-95 flex items-center justify-center gap-3"
               >
-                <LogIn size={24} />
+                <LogIn size={22} />
                 立即登入系統
               </button>
+              <button 
+                onClick={() => setIsGuestPreview(true)}
+                className="w-full sm:w-auto bg-white text-indigo-600 border-2 border-indigo-200 px-8 py-4 rounded-2xl font-black text-lg shadow-sm hover:bg-indigo-50 transition-all active:scale-95 flex items-center justify-center gap-3"
+              >
+                <LayoutDashboard size={22} />
+                免登入直接進入系統畫面
+              </button>
             </div>
-            <div className="pt-12 grid grid-cols-3 gap-4 text-slate-400">
+            <div className="pt-4">
+              <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-3">快速進入功能模組</p>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {[
+                  { id: 'dashboard', label: '資產總覽' },
+                  { id: 'budget', label: '預算及育兒規劃' },
+                  { id: 'salary', label: '薪資記錄' },
+                  { id: 'stocks', label: '股票與基金' }
+                ].map((item) => (
+                  <button
+                    key={item.id}
+                    onClick={() => {
+                      setActiveTab(item.id as TabId);
+                      setIsGuestPreview(true);
+                    }}
+                    className="p-3 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 hover:border-indigo-300 hover:text-indigo-600 hover:bg-indigo-50/40 transition-all shadow-sm"
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="pt-8 grid grid-cols-3 gap-4 text-slate-400">
               <div className="space-y-2">
                 <div className="w-10 h-10 bg-white rounded-full flex items-center justify-center mx-auto shadow-sm"><ShieldCheck size={20} /></div>
                 <p className="text-[10px] font-bold uppercase tracking-widest">安全加密</p>
@@ -10634,7 +10683,7 @@ export default function App() {
         </AnimatePresence>
 
         {/* Sidebar */}
-        {activeTab !== 'wife-salary' && user && user.email !== 'guest@example.com' && (
+        {activeTab !== 'wife-salary' && (!isGuest || isGuestPreview) && (
           <motion.aside 
           initial={false}
           animate={{ 
@@ -10753,15 +10802,21 @@ export default function App() {
             <motion.div 
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
-              className="bg-white rounded-3xl p-8 w-full max-w-sm shadow-2xl space-y-6"
+              className="bg-white rounded-3xl p-8 w-full max-w-sm shadow-2xl space-y-5"
             >
               <div className="text-center space-y-2">
                 <div className="w-16 h-16 bg-indigo-50 text-indigo-600 rounded-full flex items-center justify-center mx-auto shadow-inner">
                   <ShieldCheck size={32} />
                 </div>
                 <h3 className="text-2xl font-bold text-slate-800">系統登入</h3>
-                <p className="text-slate-500 text-sm">請輸入帳號密碼以進入規劃系統</p>
+                <p className="text-slate-500 text-sm">請輸入帳號密碼或使用訪客預覽模式</p>
               </div>
+
+              {loginError && (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs font-bold text-rose-600 text-center">
+                  {loginError}
+                </div>
+              )}
 
               <form onSubmit={handleEmailLogin} className="space-y-4">
                 <div>
@@ -10786,26 +10841,37 @@ export default function App() {
                     placeholder="輸入密碼"
                   />
                 </div>
-                <div className="pt-2 flex flex-col gap-3">
+                <div className="pt-2 flex flex-col gap-2.5">
                   <button 
                     type="submit" 
                     disabled={isLoginLoading}
-                    className="w-full bg-indigo-600 text-white py-4 rounded-2xl font-bold shadow-lg shadow-indigo-100 hover:bg-indigo-700 hover:shadow-indigo-200 transition-all active:scale-95 flex items-center justify-center gap-2"
+                    className="w-full bg-indigo-600 text-white py-3.5 rounded-2xl font-bold shadow-lg shadow-indigo-100 hover:bg-indigo-700 hover:shadow-indigo-200 transition-all active:scale-95 flex items-center justify-center gap-2"
                   >
                     {isLoginLoading ? <Loader2 className="animate-spin" size={20} /> : <LogIn size={20} />}
-                    確認登入
+                    帳號密碼登入
                   </button>
                   <button 
                     type="button"
-                    onClick={() => setShowLoginModal(false)}
-                    className="w-full text-slate-400 py-2 font-bold text-xs hover:text-slate-600"
+                    disabled={isLoginLoading}
+                    onClick={handleGoogleLogin}
+                    className="w-full bg-slate-100 text-slate-700 py-3 rounded-2xl font-bold hover:bg-slate-200 transition-all flex items-center justify-center gap-2 text-sm"
                   >
-                    暫時取消 / 訪客進入
+                    使用 Google 帳號登入
+                  </button>
+                  <button 
+                    type="button"
+                    onClick={() => {
+                      setIsGuestPreview(true);
+                      setShowLoginModal(false);
+                    }}
+                    className="w-full bg-indigo-50 text-indigo-600 py-3 rounded-2xl font-bold text-xs hover:bg-indigo-100 transition-all"
+                  >
+                    免登入直接進入系統 (預覽畫面)
                   </button>
                 </div>
               </form>
-              <div className="pt-4 border-t border-slate-100 italic text-[10px] text-slate-400 text-center">
-                ＊本系統採內部邀請制，請洽管理員設定帳號
+              <div className="pt-2 border-t border-slate-100 italic text-[10px] text-slate-400 text-center">
+                ＊未登入狀態下仍可直接預覽與操作系統各項畫面
               </div>
             </motion.div>
           </div>
@@ -10849,7 +10915,7 @@ export default function App() {
         {/* Main Content Area */}
         <div className={`flex-1 flex flex-col min-w-0 ${currentTheme.bg} relative transition-colors duration-500`}>
           {/* Header for mobile */}
-          {activeTab !== 'wife-salary' && user && user.email !== 'guest@example.com' && (
+          {activeTab !== 'wife-salary' && (!isGuest || isGuestPreview) && (
             <header className={`md:hidden ${activeTheme === 'midnight' ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'} px-4 pt-safe pb-3 flex shrink-0 items-center justify-between z-40 transition-colors`}>
               <div className="flex items-center gap-2 pt-2">
                 <div className={`w-8 h-8 bg-indigo-600 rounded-lg flex items-center justify-center text-white`}>
@@ -10858,6 +10924,14 @@ export default function App() {
                 <span className={`font-bold ${currentTheme.text}`}>財務規劃系統</span>
               </div>
               <div className="flex gap-2">
+                {isGuest && (
+                  <button 
+                    onClick={handleLogin}
+                    className="px-3 py-1.5 text-xs font-bold text-white bg-indigo-600 rounded-lg mt-2 flex items-center gap-1"
+                  >
+                    <LogIn size={14} /> 登入
+                  </button>
+                )}
                 <button 
                   onClick={() => setIsApiKeyModalOpen(true)}
                   className="p-2 text-indigo-600 bg-indigo-50 rounded-lg mt-2"
@@ -10874,7 +10948,7 @@ export default function App() {
             </header>
           )}
 
-          {activeTab !== 'wife-salary' && user && user.email !== 'guest@example.com' && (
+          {activeTab !== 'wife-salary' && (!isGuest || isGuestPreview) && (
             <header className="hidden md:flex justify-between items-center p-6 pb-0 max-w-7xl mx-auto w-full">
               <div className="flex items-center gap-4">
                 {!isSidebarOpen && (
@@ -10888,8 +10962,24 @@ export default function App() {
                 )}
                 <div className={`flex items-center gap-2 text-xs font-bold uppercase tracking-widest ${activeTheme === 'midnight' ? 'text-slate-500' : 'text-slate-400'}`}>
                   <span className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse"></span>
-                  雲端同步作業中
+                  {isGuest ? '未登入預覽模式 (雲端資料已載入)' : '雲端同步作業中'}
                 </div>
+                {isGuest && (
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => setActiveTab('budget')}
+                      className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${activeTab === 'budget' ? 'bg-indigo-600 text-white' : 'bg-indigo-50 text-indigo-600 hover:bg-indigo-100'}`}
+                    >
+                      預算及育兒規劃
+                    </button>
+                    <button
+                      onClick={() => setIsGuestPreview(false)}
+                      className="px-3 py-1 rounded-lg text-xs font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 transition-all"
+                    >
+                      切換登入封面
+                    </button>
+                  </div>
+                )}
               </div>
               
               <div className="flex items-center gap-4">
@@ -10916,15 +11006,25 @@ export default function App() {
                   ))}
                 </div>
                 
-                <div className={`flex items-center gap-3 p-2 pr-6 rounded-2xl border border-white/10 ${activeTheme === 'midnight' ? 'bg-slate-800/50' : 'bg-white/50'} backdrop-blur-md shadow-sm`}>
-                  <div className={`w-10 h-10 ${activeTheme === 'midnight' ? 'bg-slate-700 text-slate-300' : 'bg-indigo-100 text-indigo-600'} rounded-xl flex items-center justify-center font-black`}>
-                    {user.email?.[0].toUpperCase()}
+                {isGuest ? (
+                  <button
+                    onClick={handleLogin}
+                    className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-indigo-600 text-white font-bold text-xs shadow-md hover:bg-indigo-700 transition-all"
+                  >
+                    <LogIn size={16} />
+                    帳號登入
+                  </button>
+                ) : (
+                  <div className={`flex items-center gap-3 p-2 pr-6 rounded-2xl border border-white/10 ${activeTheme === 'midnight' ? 'bg-slate-800/50' : 'bg-white/50'} backdrop-blur-md shadow-sm`}>
+                    <div className={`w-10 h-10 ${activeTheme === 'midnight' ? 'bg-slate-700 text-slate-300' : 'bg-indigo-100 text-indigo-600'} rounded-xl flex items-center justify-center font-black`}>
+                      {(user.email?.[0] || 'U').toUpperCase()}
+                    </div>
+                    <div className="text-left hidden md:block">
+                      <p className={`text-[10px] font-bold ${currentTheme.text}`}>{user.email?.split('@')[0] || '使用者'}</p>
+                      <p className="text-[9px] font-bold text-indigo-500 uppercase">總管理員</p>
+                    </div>
                   </div>
-                  <div className="text-left hidden md:block">
-                    <p className={`text-[10px] font-bold ${currentTheme.text}`}>{user.email?.split('@')[0]}</p>
-                    <p className="text-[9px] font-bold text-indigo-500 uppercase">總管理員</p>
-                  </div>
-                </div>
+                )}
               </div>
             </header>
           )}

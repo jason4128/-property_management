@@ -192,8 +192,58 @@ async function startServer() {
     }
   });
 
+  app.get("/sw.js", (req, res) => {
+    res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+    res.setHeader("Clear-Site-Data", '"cache"');
+    res.send(`
+      self.addEventListener('install', () => { self.skipWaiting(); });
+      self.addEventListener('activate', (event) => {
+        event.waitUntil((async () => {
+          try {
+            const keys = await caches.keys();
+            await Promise.all(keys.map(k => caches.delete(k)));
+          } catch (e) {}
+          try { await self.clients.claim(); } catch (e) {}
+          try { await self.registration.unregister(); } catch (e) {}
+          try {
+            const clients = await self.clients.matchAll({ type: 'window' });
+            for (const client of clients) client.navigate(client.url);
+          } catch (e) {}
+        })());
+      });
+    `);
+  });
+
   // Vite middleware for development
   if (process.env.NODE_ENV !== "production") {
+    app.get("/assets/*", (req, res) => {
+      res.setHeader("Clear-Site-Data", '"cache"');
+      if (req.path.endsWith(".css")) {
+        res.setHeader("Content-Type", "text/css; charset=utf-8");
+        res.setHeader("Cache-Control", "no-store");
+        res.send("");
+        return;
+      }
+      res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+      res.send(`
+        (async () => {
+          try {
+            if ('serviceWorker' in navigator) {
+              const regs = await navigator.serviceWorker.getRegistrations();
+              for (const r of regs) await r.unregister();
+            }
+            if ('caches' in window) {
+              const keys = await caches.keys();
+              for (const k of keys) await caches.delete(k);
+            }
+          } catch (e) {}
+          window.location.replace(window.location.pathname + window.location.search);
+        })();
+      `);
+    });
+
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: "spa",

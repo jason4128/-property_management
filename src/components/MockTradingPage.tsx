@@ -3,7 +3,7 @@ import { collection, query, where, onSnapshot, addDoc, doc, getDoc, setDoc, upda
 import { db } from '../firebase';
 import { analyzeMockTrade } from '../services/aiService';
 import { User } from '../types';
-import { getApiUrl } from '../constants';
+import { getApiUrl, fetchStockQuoteUniversal, fetchStockHistoryUniversal } from '../constants';
 import { Brain, TrendingUp, AlertCircle, TrendingDown, Clock, Search, BookOpen, Calculator, RefreshCw, Star, Info, X, Plus } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip } from 'recharts';
@@ -95,27 +95,22 @@ export const MockTradingPage = ({ user }: { user: User }) => {
       }
       setIsLoadingInfo(true);
       try {
-        const [infoRes, histRes] = await Promise.all([
-          fetch(getApiUrl(`/api/stock/${encodeURIComponent(symbol)}`)),
-          fetch(getApiUrl(`/api/stock/history/${encodeURIComponent(symbol)}`))
+        const [infoData, historyData] = await Promise.all([
+          fetchStockQuoteUniversal(symbol),
+          fetchStockHistoryUniversal(symbol)
         ]);
         
-        let infoData = null;
-        if (infoRes.ok) {
-          infoData = await infoRes.json();
-          if (active && infoData?.regularMarketPrice) {
-            setStockInfo(infoData);
-            setPrice(infoData.regularMarketPrice);
-          }
-        } else {
-           if (active) setStockInfo(null);
+        if (active && infoData?.regularMarketPrice) {
+          setStockInfo(infoData);
+          setPrice(infoData.regularMarketPrice);
+        } else if (active) {
+          setStockInfo(null);
         }
 
-        if (histRes.ok) {
-           const historyData = await histRes.json();
-           if (active) setStockHistory(historyData);
-        } else {
-           if (active) setStockHistory(null);
+        if (active && Array.isArray(historyData)) {
+          setStockHistory(historyData);
+        } else if (active) {
+          setStockHistory(null);
         }
       } catch (e) {
         console.error("Fetch stock data error:", e);
@@ -169,14 +164,11 @@ export const MockTradingPage = ({ user }: { user: User }) => {
       
       for (const pos of positions) {
          try {
-            const res = await fetch(getApiUrl(`/api/stock/${encodeURIComponent(pos.symbol)}`));
-            if (res.ok) {
-               const data = await res.json();
-               if (data.regularMarketPrice) {
-                  newPrices[pos.symbol] = data.regularMarketPrice;
-                  batch.update(doc(db, 'mockPositions', pos.id), { currentPrice: data.regularMarketPrice });
-                  updatedCount++;
-               }
+            const data = await fetchStockQuoteUniversal(pos.symbol, pos.name);
+            if (data?.regularMarketPrice) {
+               newPrices[pos.symbol] = data.regularMarketPrice;
+               batch.update(doc(db, 'mockPositions', pos.id), { currentPrice: data.regularMarketPrice });
+               updatedCount++;
             }
          } catch (e) {
             console.error(`Error fetching price for ${pos.symbol}`, e);
