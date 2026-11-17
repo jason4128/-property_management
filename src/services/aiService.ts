@@ -1,37 +1,15 @@
-import { GoogleGenAI } from "@google/genai";
 import { ChildRecord } from "../types";
 
-const getAi = () => {
-  const apiKey = process.env.GEMINI_API_KEY || localStorage.getItem('GEMINI_API_KEY');
-  if (!apiKey) return null;
-  return new GoogleGenAI({ apiKey });
-};
-
-const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-
-const withRetry = async <T extends unknown>(fn: () => Promise<T>, maxRetries = 3, initialDelay = 1000): Promise<T> => {
-  for (let i = 0; i < maxRetries; i++) {
-    try {
-      return await fn();
-    } catch (error: any) {
-      const errorMsg = error?.message || String(error);
-      const isRetryable = errorMsg.includes('429') || 
-                         errorMsg.includes('RESOURCE_EXHAUSTED') ||
-                         errorMsg.includes('503') ||
-                         errorMsg.includes('UNAVAILABLE') ||
-                         errorMsg.includes('deadline');
-      
-      if (isRetryable && i < maxRetries - 1) {
-        const delay = initialDelay * Math.pow(2, i);
-        console.warn(`AI request failed, retrying in ${delay}ms... (Attempt ${i + 1}/${maxRetries})`);
-        await sleep(delay);
-        continue;
-      }
-      throw error;
-    }
-  }
-  throw new Error("Max retries reached");
-};
+export enum Type {
+  TYPE_UNSPECIFIED = "TYPE_UNSPECIFIED",
+  STRING = "STRING",
+  NUMBER = "NUMBER",
+  INTEGER = "INTEGER",
+  BOOLEAN = "BOOLEAN",
+  ARRAY = "ARRAY",
+  OBJECT = "OBJECT",
+  NULL = "NULL",
+}
 
 function tryExtractJson(text: string) {
   try {
@@ -52,53 +30,93 @@ function tryExtractJson(text: string) {
   }
 }
 
+export async function genericAiCall(payload: {
+  prompt?: string;
+  contents?: any;
+  systemInstruction?: string;
+  model?: string;
+  responseSchema?: any;
+  responseMimeType?: string;
+  tools?: any[];
+  config?: any;
+}) {
+  try {
+    const response = await fetch("/api/gemini/generate", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
+    });
+
+    const contentType = response.headers.get("content-type") || "";
+    let data: any;
+
+    if (contentType.includes("application/json")) {
+      data = await response.json();
+    } else {
+      const rawText = await response.text();
+      if (rawText.trim().startsWith("<")) {
+        throw new Error("伺服器連線忙碌中，請稍候 3 秒後重試。");
+      }
+      data = tryExtractJson(rawText);
+    }
+
+    if (!response.ok || data?.error) {
+      throw new Error(data?.error || `Gemini API server returned error status ${response.status}`);
+    }
+
+    if (payload.responseSchema || payload.responseMimeType === "application/json") {
+      if (data.data !== undefined && data.data !== null) {
+        return data.data;
+      }
+      return tryExtractJson(data.text || "{}");
+    }
+
+    return data;
+  } catch (error) {
+    console.error("Generic AI Call Error:", error);
+    throw error;
+  }
+}
+
 export async function askChildBudgetAdvisor(message: string, currentRecords: ChildRecord[]) {
   try {
-    const ai = getAi();
-    if (!ai) return "抱歉，Gemini API Key 未設定。請在設定中輸入您的 API Key。";
-
     const dataContext = currentRecords.map(r => 
       `${r.date}: ${r.category} (${r.type === 'income' ? '收入' : '支出'}), 金額: ${r.amount}, 頻率: ${r.frequency}, 預算: ${r.budgetAmount}`
     ).join('\n');
 
-    const response = await withRetry(() => ai.models.generateContent({
-      model: "gemini-flash-latest",
+    const result = await genericAiCall({
+      model: "gemini-3.8-flash",
       contents: [{ parts: [{ text: message }] }],
-      config: {
-        systemInstruction: `你是一個專業的人身理財與育兒預算顧問。
+      systemInstruction: `你是一個專業的人身理財與育兒預算顧問。
 目前的育兒預算資料如下：
 ${dataContext}
 
 請根據使用者的提問給予精確、溫嫩且具體的建議。協助使用者規劃存款、識別非必要開銷。`
-      }
-    }));
+    });
 
-    return response.text || "無法取得建議。";
+    return result.text || "無法取得建議。";
   } catch (error) {
     console.error("AI Advisor Error:", error);
-    return "抱歉，理財建議生成失敗。請檢查您的網路或 API Key 設定。";
+    return "抱歉，理財建議生成失敗。請檢查您的網路或伺服器連線狀態。";
   }
 }
 
 export async function extractSubsidiesFromFile(fileBase64: string, mimeType: string) {
   try {
-    const ai = getAi();
-    if (!ai) return [];
-
-    const response = await withRetry(() => ai.models.generateContent({
-      model: "gemini-flash-latest",
+    const result = await genericAiCall({
+      model: "gemini-3.8-flash",
       contents: {
         parts: [
           { inlineData: { data: fileBase64, mimeType } },
           { text: "請解析這份文件或圖片中的政府補助資訊。提取出項目名稱、金額、頻率(monthly/yearly/quarterly/half-yearly)、申請限制條件，並以 JSON 格式回應。" }
         ]
       },
-      config: {
-        responseMimeType: "application/json"
-      }
-    }));
+      responseMimeType: "application/json"
+    });
 
-    return tryExtractJson(response.text || "[]");
+    return typeof result === 'object' && result !== null ? (Array.isArray(result) ? result : result.data || []) : [];
   } catch (error) {
     console.error("AI Extraction Error:", error);
     return [];
@@ -107,57 +125,25 @@ export async function extractSubsidiesFromFile(fileBase64: string, mimeType: str
 
 export async function extractSubsidiesFromText(text: string) {
   try {
-    const ai = getAi();
-    if (!ai) return [];
-
-    const response = await withRetry(() => ai.models.generateContent({
-      model: "gemini-flash-latest",
+    const result = await genericAiCall({
+      model: "gemini-3.8-flash",
       contents: [{ 
         parts: [{ 
           text: `請解析以下關於育兒補助的文字或網址內容：\n\n${text}\n\n提取出項目名稱、金額、頻率(monthly/yearly/quarterly/half-yearly)、簡短備註，並以 JSON 格式回應。` 
         }] 
       }],
-      config: {
-        responseMimeType: "application/json"
-      }
-    }));
+      responseMimeType: "application/json"
+    });
 
-    return tryExtractJson(response.text || "[]");
+    return typeof result === 'object' && result !== null ? (Array.isArray(result) ? result : result.data || []) : [];
   } catch (error) {
     console.error("AI Text Extraction Error:", error);
     return [];
   }
 }
 
-export async function genericAiCall(payload: { prompt?: string, contents?: any[], systemInstruction?: string, model?: string, responseSchema?: any }) {
-  try {
-    const ai = getAi();
-    if (!ai) throw new Error("API Key not found");
-
-    const response = await withRetry(() => ai.models.generateContent({
-      model: payload.model || "gemini-flash-latest",
-      contents: payload.contents || { parts: [{ text: payload.prompt || "" }] },
-      config: {
-        systemInstruction: payload.systemInstruction,
-        responseMimeType: payload.responseSchema ? "application/json" : undefined,
-        responseSchema: payload.responseSchema
-      }
-    }));
-
-    const text = response.text || "";
-    return payload.responseSchema ? tryExtractJson(text) : { text };
-  } catch (error) {
-    console.error("Generic AI Call Error:", error);
-    throw error;
-  }
-}
-
 export async function predictStockDividends(symbol: string, currentPrice: number, historyData?: any) {
   try {
-    const ai = getAi();
-    if (!ai) return null;
-
-    // Filter history data to save tokens and avoid noise
     const simplifiedHistory = Array.isArray(historyData) 
       ? historyData.slice(0, 10).map(d => ({ date: d.date, amount: d.amount }))
       : (historyData && typeof historyData === 'object')
@@ -182,15 +168,13 @@ export async function predictStockDividends(symbol: string, currentPrice: number
 }
 請只回傳 JSON。`;
 
-    const response = await withRetry(() => ai.models.generateContent({
-      model: "gemini-flash-latest",
+    const result = await genericAiCall({
+      model: "gemini-3.8-flash",
       contents: [{ parts: [{ text: prompt }] }],
-      config: {
-        responseMimeType: "application/json"
-      }
-    }));
+      responseMimeType: "application/json"
+    });
 
-    return tryExtractJson(response.text || "{}");
+    return result;
   } catch (error) {
     console.error("Predict Dividends Error:", error);
     return null;
@@ -199,9 +183,6 @@ export async function predictStockDividends(symbol: string, currentPrice: number
 
 export async function analyzePortfolioStructure(stocks: any[], funds: any[], usdRate: number) {
   try {
-    const ai = getAi();
-    if (!ai) throw new Error("API Key not found");
-
     const portfolioData = [
       ...stocks.map(s => ({
         type: 'Stock',
@@ -246,15 +227,13 @@ ${JSON.stringify(portfolioData)}
 請確保金額計算考慮了匯率 (Firstrade 來源為 USD)。
 請只回傳 JSON。`;
 
-    const response = await withRetry(() => ai.models.generateContent({
-      model: "gemini-flash-latest",
+    const result = await genericAiCall({
+      model: "gemini-3.8-flash",
       contents: [{ parts: [{ text: prompt }] }],
-      config: {
-        responseMimeType: "application/json"
-      }
-    }));
+      responseMimeType: "application/json"
+    });
 
-    return tryExtractJson(response.text || "{}");
+    return result;
   } catch (error) {
     console.error("Portfolio Analysis Error:", error);
     throw error;
@@ -270,9 +249,6 @@ export async function analyzeMockTrade(
   note: string
 ) {
   try {
-    const ai = getAi();
-    if (!ai) throw new Error("API Key not found");
-
     const prompt = `你是一位專業的量化交易與資產管理教練。
 使用者的虛擬帳戶狀況：
 - 可用餘額: ${balance}
@@ -293,16 +269,14 @@ export async function analyzeMockTrade(
 }
 請只回傳符合格式的 JSON。`;
 
-    const response = await withRetry(() => ai.models.generateContent({
-      model: "gemini-flash-latest",
+    const result = await genericAiCall({
+      model: "gemini-3.8-flash",
       contents: [{ parts: [{ text: prompt }] }],
-      config: {
-        tools: [{ googleSearch: {} }],
-        responseMimeType: "application/json"
-      }
-    }));
+      tools: [{ googleSearch: {} }],
+      responseMimeType: "application/json"
+    });
 
-    return tryExtractJson(response.text || "{}");
+    return result;
   } catch (error) {
     console.error("Mock Trade Analysis Error:", error);
     throw error;

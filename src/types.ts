@@ -200,12 +200,53 @@ export interface ChildRecord {
   note?: string;
 }
 
+export interface InsuranceProfile {
+  id: string;
+  uid?: string;
+  name: string; // e.g. "本人", "老婆", "李屁寶"
+  relationship: 'self' | 'spouse' | 'child' | 'other';
+  gender: '男' | '女';
+  age: number;
+  birthDate?: string;
+  occupationClass: string; // e.g. "職等1 (內勤人員、教師、家庭主婦等)"
+  planTitle?: string; // e.g. "寶寶", "個人保障規劃"
+  note?: string; // e.g. "為這份規劃增加說明"
+  order?: number;
+}
+
+export interface InsuranceClause {
+  id: string;
+  articleNo: string; // e.g. "第 16 條"
+  clauseTitle: string; // e.g. "加倍關懷住院保險金的給付"
+  friendlyName: string; // e.g. "一般病房"
+  category: '疾病或意外' | '重大傷病' | '特定傷病' | '身故祝壽' | '醫療手術' | '其他';
+  frequency: '每次' | '終身理賠一次' | '每年最多5次' | '每日' | '每年一次';
+  payoutType: 'ratio' | 'fixed' | 'special'; // ratio: base coverage * multiplier; fixed: fixed amount
+  payoutMultiplier?: number; // e.g. 1.0 (100%), 0.2 (20%), 0.01 (1%)
+  fixedAmount?: number; // e.g. 2000
+  amountDescription?: string; // e.g. "多賠 4 萬" or "2,000 元"
+  formulaExplanation?: string; // e.g. "「總繳保費 x 1.02 倍」和「20 萬」取大者理賠。"
+  conditionNote: string; // detailed conditions
+  originalLegalText: string; // exact legal clause wording shown in modal
+}
+
+export interface RateTableRow {
+  age: number;
+  male: number;
+  female: number;
+}
+
+export type RateType = 'flat' | 'natural';
+
 export interface Insurance {
   id: string;
   uid?: string;
   name: string;
   provider: string; // e.g. 全球人壽, 遠雄人壽
   type: string; // e.g. 醫療險, 重大傷病
+  code?: string; // e.g. DCF, XDE, XHD, XHO, NIR, XTK, XAB, XMBN, XCF
+  targetPerson?: string; // e.g. "本人", "老婆", "李屁寶"
+  targetPersonId?: string; // link to InsuranceProfile id
   order?: number;
   coverageSummary?: string; // AI generated summary of coverage
   analysisRaw?: string; // Raw AI analysis result
@@ -219,10 +260,34 @@ export interface Insurance {
   premiumTrendJSON?: string; // JSON array of {age: number, premium: number}
   firstYearPremium?: number; // Calculated first year premium
   rawDocumentId?: string; // (Optional) Reference to a stored contract text ID
+  rateType?: RateType; // 'flat' (平準費率) | 'natural' (自然費率，隨年齡性別變動)
+  rateTable?: RateTableRow[]; // Structured age/gender rate table
   rateTableJSON?: string; // Structured JSON of the rate table
-  rateUnit?: string; // Unit for rate table e.g. "每千元"
+  rateUnit?: string; // Unit for rate table e.g. "元 / 每萬元保險金額"
+  termsText?: string; // Complete contract/terms text or article summary
+  rateText?: string; // Uploaded/parsed rate sheet text or markdown table
   coverageTemplateJSON?: string;
   coverageBaseUnit?: number;
+  link?: string; // External brochure/contract link
+  isOldPolicy?: boolean; // 舊保單標記
+  policyCategory?: 'main' | 'rider' | 'waiver'; // 主約、附約、豁免
+  coveragePeriod?: 'lifetime' | 'term'; // 終身 / 定期
+  clauses?: InsuranceClause[];
+  clausesJSON?: string;
+  waitingPeriodNote?: string; // 等待期補充說明
+  minCoverage?: number;
+  maxCoverage?: number;
+  defaultCoverage?: number;
+  coverageStep?: number; // 投保金額增減級距 (萬)
+  coverageType?: 'amount' | 'plan'; // 投保方式：'amount' (保額) | 'plan' (計畫別)
+  defaultPlan?: string; // 預設方案/計畫
+  paymentTerms?: string[];
+  defaultPaymentTerm?: string;
+  popularCount?: number;
+  dmUrl?: string;
+  clauseDocUrl?: string;
+  rateDocUrl?: string;
+  description?: string;
 }
 
 export interface InsurancePremium {

@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { collection, query, addDoc, deleteDoc, doc, onSnapshot, writeBatch } from 'firebase/firestore';
 import { db } from '../firebase';
 import { Plus, Trash2, Scan, Loader2, Image as ImageIcon, ChevronDown, ChevronUp } from 'lucide-react';
-import { GoogleGenAI, Type } from "@google/genai";
+import { genericAiCall, Type } from '../services/aiService';
 
 interface IvfRecord {
   id: string;
@@ -85,12 +85,6 @@ export default function IvfExpenses({ user, setDeleteTarget }: { user: any, setD
   };
 
   const processFile = async (file: File) => {
-    const apiKey = localStorage.getItem('GEMINI_API_KEY');
-    if (!apiKey) {
-      alert("請在設定中設定 Gemini API Key");
-      return;
-    }
-
     setIsScanning(true);
     try {
       // convert to base64
@@ -101,7 +95,6 @@ export default function IvfExpenses({ user, setDeleteTarget }: { user: any, setD
       reader.readAsDataURL(file);
       const base64Data = await base64Promise;
 
-      const ai = new GoogleGenAI({ apiKey });
       const prompt = `這是一份醫療費用收據文件（可能是單張圖片，也可能是多頁 PDF）。
 請分析內容，如果有多張不同日期的收據，請分別萃取每一張；如果是同一張但有多頁，請合併。
 請回傳一個陣列 (Array)，每個元素代表一張獨立收據，包含：
@@ -112,8 +105,8 @@ export default function IvfExpenses({ user, setDeleteTarget }: { user: any, setD
 
 注意：如果有多頁，每一頁如果是獨立的收據，請分成不同的項目；如果是一張收據有多張圖片請合併成一個項目。`;
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
+      const parsedResult = await genericAiCall({
+        model: 'gemini-3.8-flash',
         contents: [
           {
             role: 'user',
@@ -123,38 +116,31 @@ export default function IvfExpenses({ user, setDeleteTarget }: { user: any, setD
             ]
           }
         ],
-        config: {
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                date: { type: Type.STRING },
-                item: { type: Type.STRING },
-                amount: { type: Type.NUMBER },
-                details: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      name: { type: Type.STRING },
-                      amount: { type: Type.NUMBER }
-                    }
+        responseSchema: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              date: { type: Type.STRING },
+              item: { type: Type.STRING },
+              amount: { type: Type.NUMBER },
+              details: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    name: { type: Type.STRING },
+                    amount: { type: Type.NUMBER }
                   }
                 }
-              },
-              required: ['date', 'item', 'amount']
-            }
+              }
+            },
+            required: ['date', 'item', 'amount']
           }
         }
       });
 
-      const textRes = response.text;
-      if (textRes) {
-        const textToParse = textRes.replace(/```json/g, '').replace(/```/g, '').trim();
-        const results = JSON.parse(textToParse);
-        const parsedArray = Array.isArray(results) ? results : [results];
+      const parsedArray = Array.isArray(parsedResult) ? parsedResult : (parsedResult?.data ? (Array.isArray(parsedResult.data) ? parsedResult.data : [parsedResult.data]) : [parsedResult]);
 
         if (parsedArray.length === 1) {
           const res = parsedArray[0];
@@ -177,10 +163,9 @@ export default function IvfExpenses({ user, setDeleteTarget }: { user: any, setD
           await batch.commit();
           alert(`已自動成功新增 ${parsedArray.length} 筆收據紀錄！`);
         }
-      }
     } catch (error) {
       console.error("AI scanning error:", error);
-      alert('掃描分析失敗，請確認圖片清晰並已設定有效的 API Key。');
+      alert('掃描分析失敗，請確認圖片清晰或稍後再試。');
     } finally {
       setIsScanning(false);
       if (fileInputRef.current) fileInputRef.current.value = '';

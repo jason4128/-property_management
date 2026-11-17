@@ -1,19 +1,101 @@
 import express from "express";
+import http from "http";
+import dotenv from "dotenv";
+dotenv.config();
+
 import { createServer as createViteServer } from "vite";
 import yahooFinance from 'yahoo-finance2';
 import path from "path";
 import axios from "axios";
 import * as cheerio from "cheerio";
+import { GoogleGenAI, Modality } from "@google/genai";
+import { WebSocketServer } from "ws";
 
 const yf = new yahooFinance();
 
+// Helper to get or initialize GoogleGenAI client
+function getGenAiClient(): GoogleGenAI {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw new Error("GEMINI_API_KEY is not configured on the server. Please check your environment variables or secrets.");
+  }
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      }
+    }
+  });
+}
+
+// Map requested models to current supported and stable models
+function resolveModel(modelName?: string): string {
+  if (!modelName) return "gemini-3.6-flash";
+  const m = modelName.trim().toLowerCase();
+  if (m === "gemini-3.8-flash") return "gemini-3.6-flash";
+  if (m === "gemini-flash" || m === "gemini-flash-latest") return "gemini-3.6-flash";
+  if (m.includes("2.5") || m.includes("2.0") || m.includes("1.5")) return "gemini-3.6-flash";
+  if (m.includes("pro") && !m.includes("flash")) return "gemini-4-argon";
+  return modelName;
+}
+
+function safeParseJson(text: string): any {
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch (e) {
+    const match = text.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
+    if (match && match[1]) {
+      try {
+        return JSON.parse(match[1]);
+      } catch (e2) {}
+    }
+    const cleaned = text.replace(/^[^{[]+/, '').replace(/[^}\]]+$/, '');
+    try {
+      return JSON.parse(cleaned);
+    } catch (e3) {
+      return null;
+    }
+  }
+}
+
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+async function withRetry<T>(fn: () => Promise<T>, maxRetries = 3, initialDelay = 1000): Promise<T> {
+  let lastError: any;
+  for (let i = 0; i < maxRetries; i++) {
+    try {
+      return await fn();
+    } catch (error: any) {
+      lastError = error;
+      const msg = error?.message || String(error);
+      const isRetryable = msg.includes("503") || msg.includes("429") || msg.includes("UNAVAILABLE") || msg.includes("RESOURCE_EXHAUSTED");
+      if (isRetryable && i < maxRetries - 1) {
+        await sleep(initialDelay * Math.pow(2, i));
+        continue;
+      }
+      throw error;
+    }
+  }
+  throw lastError;
+}
+
 async function startServer() {
   const app = express();
-  const PORT = 3000;
+  const args = process.argv.slice(2);
+  const portArgIdx = args.indexOf("--port");
+  const cliPort = portArgIdx !== -1 && args[portArgIdx + 1] ? Number(args[portArgIdx + 1]) : NaN;
+  const PORT = (!isNaN(cliPort) && cliPort > 0) ? cliPort : (Number(process.env.PORT) || 3000);
 
-  app.use(express.json());
+  const hostArgIdx = args.indexOf("--host");
+  const HOST = hostArgIdx !== -1 && args[hostArgIdx + 1] ? args[hostArgIdx + 1] : "0.0.0.0";
 
-  // CORS Middleware to support requests from GitHub Pages or other external static domains
+  // Support up to 50mb payloads for image and document uploads (e.g. policy PDFs and receipt scans)
+  app.use(express.json({ limit: "50mb" }));
+  app.use(express.urlencoded({ extended: true, limit: "50mb" }));
+
+  // CORS Middleware to support requests from preview frames or external origins
   app.use((req, res, next) => {
     res.header("Access-Control-Allow-Origin", "*");
     res.header("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept, Authorization");
@@ -22,6 +104,187 @@ async function startServer() {
       res.sendStatus(200);
     } else {
       next();
+    }
+  });
+
+  // ==========================================
+  // GEMINI API SERVER ROUTES
+  // ==========================================
+
+  // Unary generation endpoint
+  app.post("/api/gemini/generate", async (req, res) => {
+    try {
+      const ai = getGenAiClient();
+      const {
+        model,
+        prompt,
+        contents,
+        systemInstruction,
+        responseSchema,
+        responseMimeType,
+        tools,
+        config
+      } = req.body;
+
+      const targetModel = resolveModel(model);
+
+      // Construct contents
+      let resolvedContents: any;
+      if (contents) {
+        resolvedContents = contents;
+      } else if (prompt) {
+        resolvedContents = prompt;
+      } else {
+        res.status(400).json({ error: "Missing 'prompt' or 'contents' parameter in request body" });
+        return;
+      }
+
+      // Build model configuration
+      const mergedConfig: any = {
+        ...(config || {})
+      };
+
+      if (systemInstruction) {
+        mergedConfig.systemInstruction = systemInstruction;
+      }
+
+      if (responseSchema) {
+        mergedConfig.responseMimeType = "application/json";
+        mergedConfig.responseSchema = responseSchema;
+      } else if (responseMimeType) {
+        mergedConfig.responseMimeType = responseMimeType;
+      }
+
+      if (tools) {
+        mergedConfig.tools = tools;
+      }
+
+      // Candidate models fallback chain to ensure high availability
+      const candidateModels = [
+        targetModel,
+        "gemini-3.6-flash",
+        "gemini-3.5-flash",
+        "gemini-3.1-flash-lite"
+      ].filter((m, idx, arr) => arr.indexOf(m) === idx);
+
+      let response: any = null;
+      let lastErr: any = null;
+
+      for (const m of candidateModels) {
+        try {
+          response = await ai.models.generateContent({
+            model: m,
+            contents: resolvedContents,
+            config: mergedConfig
+          });
+          if (response) break;
+        } catch (err: any) {
+          lastErr = err;
+          const msg = err?.message || String(err);
+          console.warn(`Model ${m} failed (${err?.status || 'error'}: ${msg.slice(0, 80)}). Trying fallback model...`);
+          continue;
+        }
+      }
+
+      if (!response) {
+        throw lastErr || new Error("Failed to generate content with Gemini API");
+      }
+
+      const text = response.text || "";
+      const parsedData = (responseSchema || responseMimeType === "application/json") ? safeParseJson(text) : undefined;
+
+      res.json({
+        text,
+        data: parsedData
+      });
+    } catch (error: any) {
+      console.error("Server-side Gemini generation error:", error);
+      res.status(422).json({
+        error: error?.message || "Failed to generate content with Gemini API",
+        details: String(error)
+      });
+    }
+  });
+
+  // Streaming endpoint using Server-Sent Events (SSE)
+  app.post("/api/gemini/stream", async (req, res) => {
+    try {
+      const ai = getGenAiClient();
+      const {
+        model,
+        prompt,
+        contents,
+        systemInstruction,
+        config
+      } = req.body;
+
+      const targetModel = resolveModel(model);
+
+      let resolvedContents: any;
+      if (contents) {
+        resolvedContents = contents;
+      } else if (prompt) {
+        resolvedContents = prompt;
+      } else {
+        res.status(400).json({ error: "Missing 'prompt' or 'contents' parameter" });
+        return;
+      }
+
+      const mergedConfig: any = {
+        ...(config || {})
+      };
+      if (systemInstruction) {
+        mergedConfig.systemInstruction = systemInstruction;
+      }
+
+      res.setHeader("Content-Type", "text/event-stream");
+      res.setHeader("Cache-Control", "no-cache");
+      res.setHeader("Connection", "keep-alive");
+
+      const candidateModels = [
+        targetModel,
+        "gemini-3.6-flash",
+        "gemini-3.5-flash",
+        "gemini-3.1-flash-lite"
+      ].filter((m, idx, arr) => arr.indexOf(m) === idx);
+
+      let responseStream: any = null;
+      let lastStreamErr: any = null;
+
+      for (const m of candidateModels) {
+        try {
+          responseStream = await ai.models.generateContentStream({
+            model: m,
+            contents: resolvedContents,
+            config: mergedConfig
+          });
+          if (responseStream) break;
+        } catch (err: any) {
+          lastStreamErr = err;
+          continue;
+        }
+      }
+
+      if (!responseStream) {
+        throw lastStreamErr || new Error("Failed to initialize stream with any available Gemini model");
+      }
+
+      for await (const chunk of responseStream) {
+        if (chunk.text) {
+          res.write(`data: ${JSON.stringify({ text: chunk.text })}\n\n`);
+        }
+      }
+
+      res.write("data: [DONE]\n\n");
+      res.end();
+    } catch (error: any) {
+      console.error("Server-side Gemini streaming error:", error);
+      if (!res.headersSent) {
+        res.status(422).json({ error: error?.message || "Failed to stream content with Gemini API" });
+      } else {
+        res.write(`data: ${JSON.stringify({ error: error?.message || "Stream interrupted" })}\n\n`);
+        res.end();
+      }
     }
   });
 
@@ -54,7 +317,7 @@ async function startServer() {
       $('script, style, nav, footer, header').remove();
       
       const text = $('body').text().replace(/\s+/g, ' ').trim();
-      res.json({ text: text.substring(0, 10000) }); // Limit to avoid hitting Gemini context too hard on first pass
+      res.json({ text: text.substring(0, 10000) }); // Limit to avoid hitting context limits
     } catch (error) {
       console.error(`Scraping error:`, error);
       res.status(500).json({ error: "Failed to scrape URL" });
@@ -83,11 +346,8 @@ async function startServer() {
       }
       const symbolList = symbols.split(',');
       
-      // For Taiwanese stocks, we need to try appending .TW / .TWO
-      // This is trickier in bulk, so we'll map them first
       const fullSymbols = await Promise.all(symbolList.map(async (s) => {
         if (/^\d{4,6}[a-zA-Z]?$/.test(s)) {
-          // Try .TW first
           try {
             const check = await yf.quote(`${s}.TW`);
             if (check) return `${s}.TW`;
@@ -109,23 +369,18 @@ async function startServer() {
   app.get("/api/stock/:symbol", async (req, res) => {
     try {
       let { symbol } = req.params;
-      // If it looks like a Taiwan stock (4-6 digits, optionally followed by a letter), try appending .TW then .TWO
       if (/^\d{4,6}[a-zA-Z]?$/.test(symbol)) {
         try {
-          console.log(`Fetching data for: ${symbol}.TW`);
           const data = await yf.quote(`${symbol}.TW`);
           res.json(data);
           return;
         } catch (e) {
-          console.log(`Failed with .TW, trying .TWO for ${symbol}`);
           const data = await yf.quote(`${symbol}.TWO`);
           res.json(data);
           return;
         }
       }
-      console.log(`Fetching data for: ${symbol}`);
       const data = await yf.quote(symbol);
-      console.log(`Data fetched:`, data);
       res.json(data);
     } catch (error) {
       console.error(`Error fetching ${req.params.symbol}:`, error);
@@ -136,15 +391,12 @@ async function startServer() {
   app.get("/api/stock/history/:symbol", async (req, res) => {
     try {
       let { symbol } = req.params;
-      // If it looks like a Taiwan stock (4-6 digits, optionally followed by a letter), try appending .TW then .TWO
       if (/^\d{4,6}[a-zA-Z]?$/.test(symbol)) {
         try {
-          console.log(`Fetching history for: ${symbol}.TW`);
           const data = await yf.chart(`${symbol}.TW`, { period1: '2020-01-01' });
           res.json(data.quotes);
           return;
         } catch (e) {
-          console.log(`Failed with .TW, trying .TWO for ${symbol}`);
           try {
             const data = await yf.chart(`${symbol}.TWO`, { period1: '2020-01-01' });
             res.json(data.quotes);
@@ -155,7 +407,6 @@ async function startServer() {
           }
         }
       }
-      console.log(`Fetching history for: ${symbol}`);
       const data = await yf.chart(symbol, { period1: '2020-01-01' });
       res.json(data.quotes);
     } catch (error) {
@@ -217,35 +468,11 @@ async function startServer() {
 
   // Vite middleware for development
   if (process.env.NODE_ENV !== "production") {
-    app.get("/assets/*", (req, res) => {
-      res.setHeader("Clear-Site-Data", '"cache"');
-      if (req.path.endsWith(".css")) {
-        res.setHeader("Content-Type", "text/css; charset=utf-8");
-        res.setHeader("Cache-Control", "no-store");
-        res.send("");
-        return;
-      }
-      res.setHeader("Content-Type", "application/javascript; charset=utf-8");
-      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
-      res.send(`
-        (async () => {
-          try {
-            if ('serviceWorker' in navigator) {
-              const regs = await navigator.serviceWorker.getRegistrations();
-              for (const r of regs) await r.unregister();
-            }
-            if ('caches' in window) {
-              const keys = await caches.keys();
-              for (const k of keys) await caches.delete(k);
-            }
-          } catch (e) {}
-          window.location.replace(window.location.pathname + window.location.search);
-        })();
-      `);
-    });
-
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { 
+        middlewareMode: true,
+        hmr: false
+      },
       appType: "spa",
     });
     app.use(vite.middlewares);
@@ -257,8 +484,90 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
-    console.log(`Server running on http://localhost:${PORT}`);
+  // Create HTTP server to attach both Express and WebSocket (for Live API)
+  const server = http.createServer(app);
+
+  // Live API WebSocket Bridge
+  const wss = new WebSocketServer({ server, path: "/live" });
+
+  wss.on("connection", async (clientWs) => {
+    let session: any = null;
+    try {
+      const ai = getGenAiClient();
+      session = await ai.live.connect({
+        model: "gemini-3.8-live",
+        config: {
+          responseModalities: [Modality.AUDIO],
+          speechConfig: {
+            voiceConfig: { prebuiltVoiceConfig: { voiceName: "Zephyr" } },
+          },
+          systemInstruction: "你是一個專業的個人財務與保險助理。",
+        },
+        callbacks: {
+          onmessage: (message: any) => {
+            const audio = message.serverContent?.modelTurn?.parts?.[0]?.inlineData?.data;
+            if (audio) {
+              clientWs.send(JSON.stringify({ audio }));
+            }
+            if (message.serverContent?.interrupted) {
+              clientWs.send(JSON.stringify({ interrupted: true }));
+            }
+          },
+          onclose: () => {
+            try {
+              clientWs.close();
+            } catch (e) {}
+          }
+        },
+      });
+
+      clientWs.on("message", (data) => {
+        try {
+          const parsed = JSON.parse(data.toString());
+          if (parsed.audio) {
+            session.sendRealtimeInput({
+              audio: { data: parsed.audio, mimeType: "audio/pcm;rate=16000" },
+            });
+          } else if (parsed.text) {
+            session.sendRealtimeInput({
+              text: parsed.text
+            });
+          }
+        } catch (err) {
+          console.error("Error processing Live client message:", err);
+        }
+      });
+
+      clientWs.on("close", () => {
+        try {
+          if (session) session.close();
+        } catch (e) {}
+      });
+    } catch (e: any) {
+      console.error("Live API connection failed:", e);
+      try {
+        clientWs.send(JSON.stringify({ error: e?.message || "Live API session initialization failed" }));
+        clientWs.close();
+      } catch (err) {}
+    }
+  });
+
+  server.on("error", (err: any) => {
+    if (err.code === "EADDRINUSE") {
+      console.warn(`Port ${PORT} is currently in use, retrying in 1s...`);
+      setTimeout(() => {
+        try {
+          server.close();
+        } catch (e) {}
+        server.listen(PORT, HOST);
+      }, 1000);
+    } else {
+      console.error("Server error:", err);
+    }
+  });
+
+  server.listen(PORT, HOST, () => {
+    console.log(`Server running on http://${HOST}:${PORT}`);
   });
 }
 

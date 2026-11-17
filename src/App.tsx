@@ -62,9 +62,9 @@ import {
   extractSubsidiesFromFile, 
   extractSubsidiesFromText, 
   genericAiCall,
-  analyzePortfolioStructure 
+  analyzePortfolioStructure,
+  Type
 } from './services/aiService';
-import { GoogleGenAI, Type } from "@google/genai";
 import Markdown from 'react-markdown';
 import { motion, AnimatePresence, Reorder } from 'motion/react';
 import { TABS, TabId, getApiUrl, fetchStockQuoteUniversal, fetchStockDividendsUniversal, fetchStockHistoryUniversal } from './constants';
@@ -97,6 +97,14 @@ import { ChildcarePlanner } from './components/ChildcarePlanner';
 import IvfExpenses from './components/IvfExpenses';
 import { PremiumTrendOverview } from './components/PremiumTrendOverview';
 import { ComboSettingsPlan } from './components/ComboSettingsPlan';
+import { InsuranceProfileHeader } from './components/InsuranceProfileHeader';
+import { InsurancePolicyContent } from './components/InsurancePolicyContent';
+import { InsuranceTrendAndMatrix } from './components/InsuranceTrendAndMatrix';
+import { InsuranceAnalysisPresentation } from './components/InsuranceAnalysisPresentation';
+import { InsuranceUploadModal } from './components/InsuranceUploadModal';
+import { LongTermFinancialPlanner } from './components/LongTermFinancialPlanner';
+import { DEFAULT_INSURANCE_PROFILES, BABY_SAMPLE_POLICIES } from './data/insuranceConstants';
+import { InsuranceProfile } from './types';
 
 import { auth, db } from './firebase';
 import { 
@@ -281,15 +289,7 @@ const withRetry = async <T extends unknown>(fn: () => Promise<T>, maxRetries = 3
   throw lastError;
 };
 
-const getApiKey = () => process.env.GEMINI_API_KEY || localStorage.getItem('GEMINI_API_KEY');
-
 const analyzeSalaryInput = async (input: { text?: string, image?: string, mimeType?: string }) => {
-  const apiKey = getApiKey();
-  if (!apiKey) {
-    throw new Error("GEMINI_API_KEY is not configured. Please set it in Settings.");
-  }
-  const ai = new GoogleGenAI({ apiKey });
-  
   const prompt = `你是一個專業的財務分析助手。請分析提供的公務員薪資表格（可能是文字、表格、圖片或 PDF）。
   表格包含多個月份的資料，請提取每一列的資訊並以 JSON 陣列格式返回。
   
@@ -341,52 +341,45 @@ const analyzeSalaryInput = async (input: { text?: string, image?: string, mimeTy
     });
   }
 
-  const response = await withRetry(() => ai.models.generateContent({
-    model: "gemini-3-flash-preview",
+  const result = await genericAiCall({
+    model: "gemini-3.8-flash",
     contents: { parts: contents },
-    config: {
-      responseMimeType: "application/json",
-      responseSchema: {
-        type: Type.ARRAY,
-        items: {
-          type: Type.OBJECT,
-          properties: {
-            date: { type: Type.STRING },
-            rank: { type: Type.STRING },
-            salaryPoint: { type: Type.NUMBER },
-            basicPay: { type: Type.NUMBER },
-            professionalAllowance: { type: Type.NUMBER },
-            medicalIncentive: { type: Type.NUMBER },
-            overtimePay: { type: Type.NUMBER },
-            yearEndBonus: { type: Type.NUMBER },
-            performanceBonus: { type: Type.NUMBER },
-            otherIncome: { type: Type.NUMBER },
-            retroactivePay: { type: Type.NUMBER },
-            civilServiceInsurance: { type: Type.NUMBER },
-            healthInsurance: { type: Type.NUMBER },
-            pensionFund: { type: Type.NUMBER },
-            otherDeduction: { type: Type.NUMBER }
-          },
-          required: [
-            "date", "rank", "salaryPoint", "basicPay", "professionalAllowance", 
-            "medicalIncentive", "overtimePay", "yearEndBonus", "performanceBonus", 
-            "otherIncome", "retroactivePay", "civilServiceInsurance", "healthInsurance", 
-            "pensionFund", "otherDeduction"
-          ]
-        }
+    responseSchema: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          date: { type: Type.STRING },
+          rank: { type: Type.STRING },
+          salaryPoint: { type: Type.NUMBER },
+          basicPay: { type: Type.NUMBER },
+          professionalAllowance: { type: Type.NUMBER },
+          medicalIncentive: { type: Type.NUMBER },
+          overtimePay: { type: Type.NUMBER },
+          yearEndBonus: { type: Type.NUMBER },
+          performanceBonus: { type: Type.NUMBER },
+          otherIncome: { type: Type.NUMBER },
+          retroactivePay: { type: Type.NUMBER },
+          civilServiceInsurance: { type: Type.NUMBER },
+          healthInsurance: { type: Type.NUMBER },
+          pensionFund: { type: Type.NUMBER },
+          otherDeduction: { type: Type.NUMBER }
+        },
+        required: [
+          "date", "rank", "salaryPoint", "basicPay", "professionalAllowance", 
+          "medicalIncentive", "overtimePay", "yearEndBonus", "performanceBonus", 
+          "otherIncome", "retroactivePay", "civilServiceInsurance", "healthInsurance", 
+          "pensionFund", "otherDeduction"
+        ]
       }
     }
-  }));
+  });
 
-  const textRes = response.text.replace(/```json/g, '').replace(/```/g, '').trim();
-  return JSON.parse(textRes || "[]") as Partial<SalaryRecord>[];
+  const parsedArray = Array.isArray(result) ? result : (result?.data || []);
+  return parsedArray as Partial<SalaryRecord>[];
 };
 
 const analyzeTaxDocument = async (fileBase64: string, mimeType: string) => {
-  const apiKey = getApiKey();
-  if (!apiKey) throw new Error("GEMINI_API_KEY is not configured.");
-  const ai = new GoogleGenAI({ apiKey });
-  
   const prompt = `你是一個專業的稅務分析助手。請分析提供的所得稅申報書或核定通知書（可能是圖片或 PDF）。
   請提取以下資訊並以 JSON 格式返回：
   - year: 稅務年度 (民國年，數字)
@@ -413,8 +406,8 @@ const analyzeTaxDocument = async (fileBase64: string, mimeType: string) => {
   1. 返回純 JSON 物件。
   2. 數值均為數字類型。`;
 
-  const response = await withRetry(() => ai.models.generateContent({
-    model: "gemini-3-flash-preview",
+  const result = await genericAiCall({
+    model: "gemini-3.8-flash",
     contents: {
       parts: [
         { text: prompt },
@@ -426,20 +419,13 @@ const analyzeTaxDocument = async (fileBase64: string, mimeType: string) => {
         }
       ]
     },
-    config: {
-      responseMimeType: 'application/json'
-    }
-  }));
+    responseMimeType: 'application/json'
+  });
 
-  const text = response.text.replace(/```json/g, '').replace(/```/g, '').trim();
-  return JSON.parse(text) as Partial<TaxRecord>;
+  return (typeof result === 'object' && result !== null ? (result.data || result) : {}) as Partial<TaxRecord>;
 };
 
 const analyzeTaxStandards = async (fileBase64: string, mimeType: string) => {
-  const apiKey = getApiKey();
-  if (!apiKey) throw new Error("GEMINI_API_KEY is not configured.");
-  const ai = new GoogleGenAI({ apiKey });
-  
   const prompt = `你是一個專業的稅務法律助手。請分析提供的台灣個人綜合所得稅年度參數文件（可能是國稅局公告圖片或新聞截圖）。
   請提取該年度的稅務參數並以 JSON 格式返回。
   
@@ -466,8 +452,8 @@ const analyzeTaxStandards = async (fileBase64: string, mimeType: string) => {
   2. 數值均為數字類型。
   3. 級距請按金額從小到大排列。`;
 
-  const response = await withRetry(() => ai.models.generateContent({
-    model: "gemini-3-flash-preview",
+  const result = await genericAiCall({
+    model: "gemini-3.8-flash",
     contents: {
       parts: [
         { text: prompt },
@@ -479,13 +465,10 @@ const analyzeTaxStandards = async (fileBase64: string, mimeType: string) => {
         }
       ]
     },
-    config: {
-      responseMimeType: 'application/json'
-    }
-  }));
+    responseMimeType: 'application/json'
+  });
 
-  const rawText = response.text.replace(/```json/g, '').replace(/```/g, '').trim();
-  const parsed = JSON.parse(rawText);
+  const parsed: any = typeof result === 'object' && result !== null ? (result.data || result) : {};
   if (parsed.taxBrackets) {
     parsed.taxBrackets = parsed.taxBrackets.map((b: any) => ({
       ...b,
@@ -3124,14 +3107,6 @@ const BankPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (tar
     if (aiMode === 'url' && !aiAnalysisUrl) return;
     if (aiMode === 'text' && !aiAnalysisText) return;
 
-    // Use the system-provided key as primary, fallback to localStorage if explicitly managed
-    const apiKey = localStorage.getItem('GEMINI_API_KEY');
-    
-    if (!apiKey) {
-      alert("GEMINI_API_KEY is not configured.");
-      return;
-    }
-    
     setIsAnalyzing(true);
     try {
       let text = aiAnalysisText;
@@ -3149,7 +3124,6 @@ const BankPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (tar
         text = scrapeData.text;
       }
 
-      const ai = new GoogleGenAI({ apiKey });
       const prompt = `你是一個專業的金融活動分析師。請分析以下網頁文字內容，提取有關「數位帳戶/高利活存」的優惠資訊：
 1. 年度利率 (%) (請提取純數字)
 2. 加碼活動條件及限制 (請簡潔總結)
@@ -3165,25 +3139,19 @@ ${text}
   "limit": number | null
 }`;
 
-      const response = await withRetry(() => ai.models.generateContent({
-        model: "gemini-3-flash-preview",
+      const result = await genericAiCall({
+        model: "gemini-3.8-flash",
         contents: { parts: [{ text: prompt }] },
-        config: {
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              rate: { type: Type.NUMBER },
-              conditions: { type: Type.STRING },
-              limit: { type: Type.NUMBER, nullable: true }
-            },
-            required: ["rate", "conditions"]
-          }
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            rate: { type: Type.NUMBER },
+            conditions: { type: Type.STRING },
+            limit: { type: Type.NUMBER, nullable: true }
+          },
+          required: ["rate", "conditions"]
         }
-      }));
-      
-      const responseText = response.text.replace(/```json/g, '').replace(/```/g, '').trim();
-      const result = JSON.parse(responseText || '{}');
+      });
       
       if (targetForAi === 'new') {
         setNewAccount({
@@ -4106,11 +4074,6 @@ const StockPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (ta
     if (!aiFileData) return;
     setIsAIProcessing(true);
     try {
-      const apiKey = getApiKey();
-      if (!apiKey) {
-        throw new Error("GEMINI_API_KEY is not configured. Please set it in Settings.");
-      }
-      const ai = new GoogleGenAI({ apiKey });
       const prompt = `這是一份股票或基金庫存明細文件（圖片或 PDF，可能來自國泰證券、Firstrade 或 鉅亨買基金）。請辨識圖中的資訊並以 JSON 格式回傳一個陣列。
       每個物件包含：
       - symbol: 股票代號或基金代號 (例如: 0050, AAPL, 若為基金則填寫代號或 NA)
@@ -4125,8 +4088,8 @@ const StockPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (ta
       請注意：鉅亨買基金等平台會有不同幣別，請務必將 totalCost 與 totalValue 設定為「台幣(TWD)」的金額。若圖表上有提供台幣市值與成本請直接讀取。
       請只回傳 JSON 陣列，不要有其他文字。`;
 
-      const response = await withRetry(() => ai.models.generateContent({
-        model: "gemini-3-flash-preview",
+      const result = await genericAiCall({
+        model: "gemini-3.8-flash",
         contents: {
           parts: [
             { text: prompt },
@@ -4138,16 +4101,14 @@ const StockPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (ta
             }
           ]
         },
-        config: {
-          responseMimeType: "application/json"
-        }
-      }));
+        responseMimeType: "application/json"
+      });
 
-      const text = response.text || "";
-      const jsonMatch = text.match(/\[[\s\S]*\]/);
-      if (jsonMatch) {
-        const data = JSON.parse(jsonMatch[0]);
-        setAiResult(data);
+      const parsedArray = Array.isArray(result) ? result : (result?.data ? (Array.isArray(result.data) ? result.data : [result.data]) : []);
+      if (parsedArray.length > 0) {
+        setAiResult(parsedArray);
+      } else if (typeof result === 'object' && result !== null) {
+        setAiResult([result]);
       }
     } catch (error: any) {
       const errorText = typeof error === 'string' ? error : (error?.message || JSON.stringify(error));
@@ -7019,12 +6980,19 @@ const InsurancePage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget:
   const [confirmClearId, setConfirmClearId] = useState<string | null>(null);
   const [isClearing, setIsClearing] = useState(false);
 
-  // Coverage Analysis States
+  // Coverage Analysis & Profile States
+  const [profiles, setProfiles] = useState<InsuranceProfile[]>(DEFAULT_INSURANCE_PROFILES);
+  const [activeProfileId, setActiveProfileId] = useState<string>('profile_baby');
   const [selectedInsuranceId, setSelectedInsuranceId] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<'table' | 'overview' | 'detail' | 'combo'>('overview');
+  const [viewMode, setViewMode] = useState<'planner' | 'table' | 'overview' | 'detail' | 'combo'>('planner');
+  const [isInsuranceUploadModalOpen, setIsInsuranceUploadModalOpen] = useState(false);
   const [chatMessage, setChatMessage] = useState('');
   const [isChatting, setIsChatting] = useState(false);
   const [chatHistory, setChatHistory] = useState<{ role: 'user' | 'assistant', content: string }[]>([]);
+
+  const activeProfile = useMemo(() => {
+    return profiles.find(p => p.id === activeProfileId) || profiles[0] || DEFAULT_INSURANCE_PROFILES[0];
+  }, [profiles, activeProfileId]);
 
   const BIRTHDAY = new Date('1988-09-27');
   const currentAge = useMemo(() => {
@@ -7432,11 +7400,6 @@ const InsurancePage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget:
         return;
       }
 
-      const apiKey = getApiKey();
-      if (!apiKey) {
-        throw new Error("GEMINI_API_KEY is not configured.");
-      }
-
       const prompt = `你是一個專業的保險理賠試算工程師。
 使用以下 ${ins.provider} ${ins.name} 的保險條款數據與費率表(若有)：
 ${ins.analysisRaw || ins.coverageSummary}
@@ -7459,9 +7422,9 @@ ${ins.analysisRaw || ins.coverageSummary}
 
 格式必須剛好是：
 {
-  "firstYearPremium": 0, // 請替換為真實試算首年保費 (純數字格式，例如 830)
-  "premium": "0 元", // 請替換為真實試算保費 (格式化字串，例如 "830 元")
-  "premiumTrend": [ // 保費走勢陣列，包含往後各年齡的保費數字 (若25年期則應有25筆)
+  "firstYearPremium": 0,
+  "premium": "0 元",
+  "premiumTrend": [
     { "age": 32, "premium": 830 },
     { "age": 33, "premium": 830 }
   ],
@@ -7477,20 +7440,13 @@ ${ins.analysisRaw || ins.coverageSummary}
 }
 
 請只回傳 JSON，不要有任何其他文字。只接受剛好 JSON 開頭跟結尾。`;
-      
-      const ai = new GoogleGenAI({ apiKey });
-      const response = await withRetry(() => ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
-        contents: prompt
-      }));
-      let text = response.text || "{}";
-      if (text.includes(`\`\`\`json`)) {
-        text = text.split(`\`\`\`json`)[1].split(`\`\`\``)[0];
-      } else if (text.includes(`\`\`\``)) {
-        text = text.split(`\`\`\``)[1].split(`\`\`\``)[0];
-      }
-      
-      const parsed = JSON.parse(text);
+
+      const res = await genericAiCall({
+        model: 'gemini-3.8-flash',
+        prompt,
+        responseMimeType: 'application/json'
+      });
+      const parsed: any = typeof res === 'object' && res !== null ? (res.data || res) : JSON.parse(res || '{}');
       await updateDoc(doc(db, 'insurances', insId), {
         firstYearPremium: parsed.firstYearPremium || 0,
         premiumTrendJSON: JSON.stringify(parsed.premiumTrend || []),
@@ -7513,7 +7469,6 @@ ${ins.analysisRaw || ins.coverageSummary}
     }
     setIsAIProcessing(true);
     try {
-      const apiKey = getApiKey();
       const targetIns = insurances.find(i => i.id === selectedInsuranceId);
       const prompt = `你是一個專業的保險契約分析師。請分析這份「${targetIns?.provider} ${targetIns?.name}」的保險契約文件。
 1. 請總結該保險的核心保障項目（例如：住院日額、特定手術、意外失能等）。
@@ -7550,82 +7505,60 @@ ${ins.analysisRaw || ins.coverageSummary}
         inlineData: { mimeType: file.type, data: file.url.split(',')[1] }
       }));
 
-      let result;
-      if (!apiKey) {
-        result = await genericAiCall({
-          contents: [{ 
-            role: 'user', 
-            parts: [
-              ...fileParts,
-              { text: prompt }
-            ] 
-          }],
-          model: "gemini-3-flash-preview",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              summary: { type: Type.STRING },
-              rawAnalysis: { type: Type.STRING },
-              planOptions: { type: Type.ARRAY, items: { type: Type.STRING } },
-              coverageBaseUnit: { type: Type.NUMBER },
-              coverageTemplate: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    category: { type: Type.STRING },
+      const result = await genericAiCall({
+        contents: [{ 
+          role: 'user', 
+          parts: [
+            ...fileParts,
+            { text: prompt }
+          ] 
+        }],
+        model: "gemini-3.8-flash",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            summary: { type: Type.STRING },
+            rawAnalysis: { type: Type.STRING },
+            planOptions: { type: Type.ARRAY, items: { type: Type.STRING } },
+            coverageBaseUnit: { type: Type.NUMBER },
+            coverageTemplate: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  category: { type: Type.STRING },
+                  items: {
+                    type: Type.ARRAY,
                     items: {
-                      type: Type.ARRAY,
-                      items: {
-                        type: Type.OBJECT,
-                        properties: {
-                          name: { type: Type.STRING },
-                          amount: { type: Type.NUMBER },
-                          scalable: { type: Type.BOOLEAN },
-                          note: { type: Type.STRING }
-                        }
+                      type: Type.OBJECT,
+                      properties: {
+                        name: { type: Type.STRING },
+                        amount: { type: Type.NUMBER },
+                        scalable: { type: Type.BOOLEAN },
+                        note: { type: Type.STRING }
                       }
                     }
                   }
                 }
-              },
-              rateTable: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    gender: { type: Type.STRING },
-                    term: { type: Type.STRING },
-                    age: { type: Type.NUMBER },
-                    rate: { type: Type.NUMBER }
-                  }
-                }
-              },
-              rateUnit: { type: Type.STRING }
+              }
             },
-            required: ["summary", "rawAnalysis"]
-          }
-        });
-      } else {
-        const ai = new GoogleGenAI({ apiKey });
-        const response = await withRetry(() => ai.models.generateContent({
-          model: "gemini-3-flash-preview",
-          contents: {
-            parts: [
-              ...fileParts,
-              { text: prompt }
-            ]
+            rateTable: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  gender: { type: Type.STRING },
+                  term: { type: Type.STRING },
+                  age: { type: Type.NUMBER },
+                  rate: { type: Type.NUMBER }
+                }
+              }
+            },
+            rateUnit: { type: Type.STRING }
           },
-          config: { responseMimeType: "application/json" }
-        }));
-        let text = response.text || '{}';
-        if (text.includes('```json')) {
-          text = text.split('```json')[1].split('```')[0];
-        } else if (text.includes('```')) {
-          text = text.split('```')[1].split('```')[0];
+          required: ["summary", "rawAnalysis"]
         }
-        result = JSON.parse(text.trim() || '{}');
-      }
+      });
 
       if (result.summary) {
         let updateData: any = {
@@ -7662,7 +7595,6 @@ ${ins.analysisRaw || ins.coverageSummary}
     }
     setIsAIProcessing(true);
     try {
-      const apiKey = getApiKey();
       const prompt = `你是一個專業的保險文件數據擷取工程師。
 請分析使用者上傳的保險契約或建議書（圖片或 PDF），並盡可能提取以下資訊。
 如果某些內容無法從圖中得知，請填空字元或空陣列。
@@ -7691,50 +7623,28 @@ ${ins.analysisRaw || ins.coverageSummary}
         inlineData: { mimeType: file.type, data: file.url.split(',')[1] }
       }));
 
-      let result;
-      if (!apiKey) {
-        result = await genericAiCall({
-          contents: [{ 
-            role: 'user', 
-            parts: [
-              ...fileParts,
-              { text: prompt }
-            ] 
-          }],
-          model: "gemini-3-flash-preview",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              provider: { type: Type.STRING },
-              name: { type: Type.STRING },
-              type: { type: Type.STRING },
-              summary: { type: Type.STRING },
-              rawAnalysis: { type: Type.STRING },
-              planOptions: { type: Type.ARRAY, items: { type: Type.STRING } }
-            },
-            required: ["provider", "name", "type"]
-          }
-        });
-      } else {
-        const ai = new GoogleGenAI({ apiKey });
-        const response = await withRetry(() => ai.models.generateContent({
-          model: "gemini-3-flash-preview",
-          contents: {
-            parts: [
-              ...fileParts,
-              { text: prompt }
-            ]
+      const result = await genericAiCall({
+        contents: [{ 
+          role: 'user', 
+          parts: [
+            ...fileParts,
+            { text: prompt }
+          ] 
+        }],
+        model: "gemini-3.8-flash",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            provider: { type: Type.STRING },
+            name: { type: Type.STRING },
+            type: { type: Type.STRING },
+            summary: { type: Type.STRING },
+            rawAnalysis: { type: Type.STRING },
+            planOptions: { type: Type.ARRAY, items: { type: Type.STRING } }
           },
-          config: { responseMimeType: "application/json" }
-        }));
-        let text = response.text || '{}';
-        if (text.includes('```json')) {
-          text = text.split('```json')[1].split('```')[0];
-        } else if (text.includes('```')) {
-          text = text.split('```')[1].split('```')[0];
+          required: ["provider", "name", "type"]
         }
-        result = JSON.parse(text.trim() || '{}');
-      }
+      });
 
       setNewInsurance({
         ...newInsurance,
@@ -7757,8 +7667,8 @@ ${ins.analysisRaw || ins.coverageSummary}
     }
   };
 
-  const handleDeleteInsurance = async (insId: string, name: string, e: React.MouseEvent) => {
-    e.stopPropagation();
+  const handleDeleteInsurance = async (insId: string, name: string, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
     if (window.confirm(`確定要刪除保險「${name}」嗎？這個操作無法復原。`)) {
       try {
         await deleteDoc(doc(db, 'insurances', insId));
@@ -7817,7 +7727,6 @@ ${ins.analysisRaw || ins.coverageSummary}
     setIsChatting(true);
 
     try {
-      const apiKey = getApiKey();
       const prompt = `你是精通保險理賠的助手。根據以下保險契約分析結果與使用者的專屬方案設定，回答使用者的問題。
 保險產品：${targetIns.provider} ${targetIns.name}
 
@@ -7842,21 +7751,11 @@ ${targetIns.analysisRaw}
 2. 每段文字不要太長，請**適當分段落**，段落與段落之間要空行。
 3. 關鍵數字或重點請使用粗體標示或條列式整理，讓人一眼就能看懂。`;
 
-      let answer;
-      if (!apiKey) {
-        const result = await genericAiCall({
-          prompt,
-          model: "gemini-3-flash-preview"
-        });
-        answer = result.text;
-      } else {
-        const ai = new GoogleGenAI({ apiKey });
-        const res = await withRetry(() => ai.models.generateContent({
-          model: "gemini-3-flash-preview",
-          contents: { parts: [{ text: prompt }] }
-        }));
-        answer = res.text;
-      }
+      const result = await genericAiCall({
+        prompt,
+        model: "gemini-3.8-flash"
+      });
+      const answer = result.text || '分析失敗';
 
       setChatHistory([...newHistory, { role: 'assistant', content: answer || '分析失敗' }]);
     } catch (error) {
@@ -7888,12 +7787,128 @@ ${targetIns.analysisRaw}
       handleFirestoreError(error, OperationType.LIST, 'insurancePremiums');
     });
 
-    return () => { unsubIns(); unsubPre(); };
+    const unsubProfiles = onSnapshot(collection(db, 'insuranceProfiles'), (snapshot) => {
+      const data = snapshot.docs
+        .map(doc => ({ ...doc.data(), id: doc.id } as InsuranceProfile))
+        .filter(r => user?.email === 'guest@example.com' || !r.uid || targetUids.includes(r.uid))
+        .sort((a,b) => (a.order ?? 0) - (b.order ?? 0));
+      if (data.length > 0) {
+        const combined = [...data];
+        DEFAULT_INSURANCE_PROFILES.forEach(def => {
+          if (!combined.some(c => c.name === def.name)) {
+            combined.push(def);
+          }
+        });
+        setProfiles(combined);
+      } else {
+        setProfiles(DEFAULT_INSURANCE_PROFILES);
+      }
+    }, (error) => {
+      console.warn('insuranceProfiles listener error:', error);
+    });
+
+    return () => { unsubIns(); unsubPre(); unsubProfiles(); };
   }, [user.uid]);
+
+  const handleUpdateProfile = async (updates: Partial<InsuranceProfile>) => {
+    try {
+      const existing = profiles.find(p => p.id === activeProfileId);
+      if (existing) {
+        if (!existing.id.startsWith('profile_')) {
+          await updateDoc(doc(db, 'insuranceProfiles', existing.id), updates);
+        } else {
+          const docRef = await addDoc(collection(db, 'insuranceProfiles'), {
+            ...existing,
+            ...updates,
+            uid: user.uid
+          });
+          setActiveProfileId(docRef.id);
+        }
+      }
+      setProfiles(prev => prev.map(p => p.id === activeProfileId ? { ...p, ...updates } : p));
+    } catch (e) {
+      console.error('Failed to update profile:', e);
+    }
+  };
+
+  const handleAddProfile = async (newP: Partial<InsuranceProfile>) => {
+    try {
+      const docRef = await addDoc(collection(db, 'insuranceProfiles'), {
+        ...newP,
+        uid: user.uid,
+        order: profiles.length
+      });
+      const created = { ...newP, id: docRef.id, uid: user.uid } as InsuranceProfile;
+      setProfiles(prev => [...prev, created]);
+      setActiveProfileId(docRef.id);
+    } catch (e) {
+      console.error('Failed to add profile:', e);
+    }
+  };
+
+  const handleDeleteProfile = async (id: string) => {
+    try {
+      if (!id.startsWith('profile_')) {
+        await deleteDoc(doc(db, 'insuranceProfiles', id));
+      }
+      setProfiles(prev => prev.filter(p => p.id !== id));
+      const remaining = profiles.filter(p => p.id !== id);
+      if (remaining.length > 0) setActiveProfileId(remaining[0].id);
+    } catch (e) {
+      console.error('Failed to delete profile:', e);
+    }
+  };
+
+  const handleLoadBabySample = async () => {
+    try {
+      const batchPromises = BABY_SAMPLE_POLICIES.map((p, idx) => {
+        return addDoc(collection(db, 'insurances'), {
+          ...p,
+          uid: user.uid,
+          order: insurances.length + idx,
+          targetPerson: activeProfile.name,
+          targetPersonId: activeProfile.id
+        });
+      });
+      await Promise.all(batchPromises);
+      alert(`已成功為「${activeProfile.name}」載入全球人壽 9 項推薦保險組合！`);
+    } catch (e) {
+      console.error(e);
+      alert('載入推薦方案失敗');
+    }
+  };
+
+  const handleAddPolicyDirect = async (policyData: Partial<Insurance>) => {
+    try {
+      await addDoc(collection(db, 'insurances'), {
+        ...policyData,
+        uid: user.uid,
+        order: insurances.length,
+        targetPerson: activeProfile.name,
+        targetPersonId: activeProfile.id
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, 'insurances');
+    }
+  };
+
+  const handleUpdatePolicyDirect = async (id: string, updates: Partial<Insurance>) => {
+    try {
+      await updateDoc(doc(db, 'insurances', id), updates);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, 'insurances');
+    }
+  };
 
   const handleAdd = async () => {
     try {
-      await addDoc(collection(db, 'insurances'), { ...newInsurance, uid: user.uid, order: insurances.length });
+      await addDoc(collection(db, 'insurances'), { 
+        ...newInsurance, 
+        uid: user.uid, 
+        order: insurances.length,
+        targetPerson: activeProfile.name,
+        targetPersonId: activeProfile.id
+      });
       setIsAdding(false);
       setNewInsurance({ name: '', provider: '', type: '' });
     } catch (error) {
@@ -7905,7 +7920,6 @@ ${targetIns.analysisRaw}
     if (aiFileDatas.length === 0) return;
     setIsAIProcessing(true);
     try {
-      const apiKey = getApiKey();
       const prompt = `你是一個專業的保險精算數據分析師。請分析這份「保險費率對照表」文件 (圖片或 PDF)。
 這是一個結構化表格：橫列（Row）通常是「年齡」，縱欄（Column）則是不同的「保險產品」。
 請精確提取每個年齡對應到的各個保險產品金額。
@@ -7927,7 +7941,6 @@ ${targetIns.analysisRaw}
         inlineData: { mimeType: file.type, data: file.url.split(',')[1] }
       }));
 
-      let result;
       const responseSchema = {
         type: Type.OBJECT,
         properties: {
@@ -7957,35 +7970,17 @@ ${targetIns.analysisRaw}
         }
       };
 
-      if (!apiKey) {
-        result = await genericAiCall({
-          contents: [{
-            role: 'user',
-            parts: [
-              ...fileParts,
-              { text: prompt }
-            ]
-          }],
-          model: "gemini-3-flash-preview",
-          responseSchema
-        });
-      } else {
-        const ai = new GoogleGenAI({ apiKey });
-        const res = await withRetry(() => ai.models.generateContent({
-          model: "gemini-3-flash-preview",
-          contents: {
-            parts: [
-              ...fileParts,
-              { text: prompt }
-            ]
-          },
-          config: { 
-            responseMimeType: "application/json",
-            responseSchema
-          }
-        }));
-        result = JSON.parse(res.text || '{}');
-      }
+      const result = await genericAiCall({
+        contents: [{
+          role: 'user',
+          parts: [
+            ...fileParts,
+            { text: prompt }
+          ]
+        }],
+        model: "gemini-3.8-flash",
+        responseSchema
+      });
       
       if (result.newInsurances && Array.isArray(result.newInsurances)) {
         for (const ins of result.newInsurances) {
@@ -8038,6 +8033,12 @@ ${targetIns.analysisRaw}
         <div className="flex flex-wrap gap-3">
           <div className="flex bg-slate-100 p-1.5 rounded-2xl overflow-x-auto custom-scrollbar">
             <button 
+              onClick={() => setViewMode('planner')} 
+              className={`px-6 py-2 rounded-xl text-sm font-bold transition-all whitespace-nowrap ${viewMode === 'planner' ? 'bg-white shadow-md text-amber-600 font-black' : 'text-slate-500 hover:text-slate-700'}`}
+            >
+              保險試算
+            </button>
+            <button 
               onClick={() => setViewMode('overview')} 
               className={`px-6 py-2 rounded-xl text-sm font-bold transition-all whitespace-nowrap ${viewMode === 'overview' ? 'bg-white shadow-md text-indigo-600' : 'text-slate-500 hover:text-slate-700'}`}
             >
@@ -8051,9 +8052,9 @@ ${targetIns.analysisRaw}
             </button>
             <button 
               onClick={() => setViewMode('detail')} 
-              className={`px-6 py-2 rounded-xl text-sm font-bold transition-all whitespace-nowrap ${viewMode === 'detail' ? 'bg-white shadow-md text-indigo-600' : 'text-slate-500 hover:text-slate-700'}`}
+              className={`px-6 py-2 rounded-xl text-sm font-bold transition-all whitespace-nowrap ${viewMode === 'detail' ? 'bg-white shadow-md text-amber-600 font-black' : 'text-slate-500 hover:text-slate-700'}`}
             >
-              單筆檢視
+              條款與理賠試算
             </button>
             <button 
               onClick={() => setViewMode('table')} 
@@ -8062,9 +8063,17 @@ ${targetIns.analysisRaw}
               費率對照
             </button>
           </div>
-          <button onClick={() => setIsAdding(true)} className="flex items-center gap-2 bg-indigo-600 text-white px-6 py-2.5 rounded-2xl hover:bg-indigo-700 shadow-xl shadow-indigo-100 transition-all font-bold text-sm">
-            <Plus size={20} /> 新增保險
-          </button>
+          <div className="flex items-center gap-2">
+            <button 
+              onClick={() => setIsInsuranceUploadModalOpen(true)} 
+              className="flex items-center gap-2 bg-amber-500 text-white px-5 py-2.5 rounded-2xl hover:bg-amber-600 shadow-lg shadow-amber-100 transition-all font-bold text-sm"
+            >
+              <Sparkles size={18} /> 上傳條款與費率
+            </button>
+            <button onClick={() => setIsAdding(true)} className="flex items-center gap-2 bg-indigo-600 text-white px-5 py-2.5 rounded-2xl hover:bg-indigo-700 shadow-xl shadow-indigo-100 transition-all font-bold text-sm">
+              <Plus size={18} /> 新增保險
+            </button>
+          </div>
         </div>
       </div>
 
@@ -8106,7 +8115,40 @@ ${targetIns.analysisRaw}
         </motion.div>
       )}
 
-      {viewMode === 'table' ? (
+      {viewMode === 'planner' ? (
+        <div className="space-y-8 animate-in fade-in">
+          <InsuranceProfileHeader
+            user={user}
+            profiles={profiles}
+            activeProfile={activeProfile}
+            onSelectProfile={(p) => setActiveProfileId(p.id)}
+            onUpdateProfile={handleUpdateProfile}
+            onAddProfile={handleAddProfile}
+            onDeleteProfile={handleDeleteProfile}
+            onSavePlan={() => alert(`「${activeProfile.name}」的試算規劃已成功儲存！`)}
+            onExportPlan={() => window.print()}
+          />
+
+          <InsurancePolicyContent
+            insurances={insurances}
+            activeProfile={activeProfile}
+            onUpdatePolicy={handleUpdatePolicyDirect}
+            onDeletePolicy={handleDeleteInsurance}
+            onAddPolicy={handleAddPolicyDirect}
+            onLoadBabySample={handleLoadBabySample}
+            onInspectPolicy={(id) => {
+              setSelectedInsuranceId(id);
+              setViewMode('detail');
+            }}
+            onOpenUploadModal={() => setIsInsuranceUploadModalOpen(true)}
+          />
+
+          <InsuranceTrendAndMatrix
+            insurances={insurances}
+            activeProfile={activeProfile}
+          />
+        </div>
+      ) : viewMode === 'table' ? (
         <PremiumTrendOverview insurances={insurances} currentAge={currentAge} />
       ) : viewMode === 'combo' ? (
         <ComboSettingsPlan 
@@ -8117,227 +8159,86 @@ ${targetIns.analysisRaw}
         />
       ) : viewMode === 'overview' ? (
         <CoverageOverview insurances={insurances} />
+      ) : viewMode === 'detail' ? (
+        (() => {
+          const targetIns = (selectedInsuranceId ? insurances.find(i => i.id === selectedInsuranceId) : null) || insurances[0];
+          if (!targetIns) {
+            return (
+              <div className="h-[480px] flex flex-col items-center justify-center bg-white rounded-3xl border border-slate-200 p-8 text-center space-y-4">
+                <div className="w-16 h-16 rounded-2xl bg-amber-50 text-amber-500 flex items-center justify-center shadow-xs">
+                  <ShieldCheck size={36} />
+                </div>
+                <h3 className="text-xl font-black text-slate-800">目前尚無保險項目</h3>
+                <p className="text-sm text-slate-500 max-w-sm">
+                  您可以載入推薦保單 (含 DCF 條款及理賠方案)，或點擊上傳自己的條款與費率表。
+                </p>
+                <div className="flex gap-3 pt-2">
+                  <button
+                    onClick={handleLoadBabySample}
+                    className="px-5 py-2.5 bg-amber-500 text-white font-bold text-sm rounded-xl hover:bg-amber-600 shadow-xs"
+                  >
+                    載入推薦方案 (含 DCF 條款)
+                  </button>
+                  <button
+                    onClick={() => setIsInsuranceUploadModalOpen(true)}
+                    className="px-5 py-2.5 bg-slate-100 text-slate-700 font-bold text-sm rounded-xl hover:bg-slate-200"
+                  >
+                    AI 上傳新條款
+                  </button>
+                </div>
+              </div>
+            );
+          }
+          return (
+            <InsuranceAnalysisPresentation
+              insurance={targetIns}
+              allInsurances={insurances}
+              profiles={profiles}
+              activeProfile={activeProfile}
+              onSelectInsurance={(id) => setSelectedInsuranceId(id)}
+              onBack={() => setViewMode('planner')}
+              onUpdatePolicy={handleUpdatePolicyDirect}
+              onOpenUploadModal={() => setIsInsuranceUploadModalOpen(true)}
+              onDeletePolicy={async (id) => {
+                try {
+                  await deleteDoc(doc(db, 'insurances', id));
+                  setSelectedInsuranceId(null);
+                  setViewMode('planner');
+                } catch (err) {
+                  console.error('Delete error:', err);
+                  alert('刪除失敗');
+                }
+              }}
+            />
+          );
+        })()
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-4 space-y-4">
-            <h3 className="text-xs font-bold text-slate-400 px-1 uppercase tracking-widest">選擇保險產品進行分析</h3>
-            <div className="space-y-3">
-              {insurances.map(ins => (
-                <div key={ins.id} className="relative group">
-                  <button 
-                    onClick={() => setSelectedInsuranceId(ins.id)}
-                    className={`w-full p-6 rounded-[1.5rem] border text-left transition-all relative overflow-hidden ${selectedInsuranceId === ins.id ? 'border-indigo-500 bg-indigo-50 shadow-lg ring-2 ring-indigo-100 scale-[1.02]' : 'border-slate-200 bg-white hover:border-indigo-200 hover:shadow-md'}`}
-                  >
-                    <div className="flex justify-between items-start pr-8">
-                      <div>
-                        <span className="text-[10px] font-black text-slate-400 block uppercase tracking-widest mb-1">{ins.provider}</span>
-                        <h4 className={`text-lg font-black leading-tight transition-colors ${selectedInsuranceId === ins.id ? 'text-indigo-900' : 'text-slate-800'}`}>{ins.name}</h4>
-                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full mt-3 inline-block transition-colors ${selectedInsuranceId === ins.id ? 'bg-indigo-200 text-indigo-700' : 'bg-slate-100 text-slate-500'}`}>{ins.type}</span>
-                      </div>
-                      {ins.coverageSummary && (
-                        <div className="w-8 h-8 bg-emerald-100 text-emerald-600 rounded-2xl flex items-center justify-center shadow-sm shrink-0">
-                          <Check size={18} />
-                        </div>
-                      )}
-                    </div>
-                  </button>
-                  <button 
-                    onClick={(e) => handleDeleteInsurance(ins.id, ins.name, e)}
-                    className="absolute top-4 right-4 p-2 text-slate-300 hover:text-red-500 hover:bg-red-50 rounded-xl transition-all opacity-0 group-hover:opacity-100"
-                    title="刪除保險"
-                  >
-                    <Trash2 size={16} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="lg:col-span-8">
-            {!selectedInsuranceId ? (
-              <div className="h-[600px] flex flex-col items-center justify-center bg-slate-50 rounded-[2.5rem] border-2 border-dashed border-slate-200">
-                <div className="w-24 h-24 bg-white rounded-[2rem] shadow-sm flex items-center justify-center text-slate-200 mb-6">
-                  <ShieldCheck size={48} />
-                </div>
-                <p className="text-xl font-black text-slate-400">請從左側選擇保險產品</p>
-                <p className="text-sm text-slate-400 mt-2">以查看保障內容與 AI 精準分析</p>
-              </div>
-            ) : (
-              <div className="bg-white rounded-[2.5rem] border border-slate-200 shadow-sm overflow-hidden flex flex-col h-[800px] transition-all">
-                <div className="p-8 bg-slate-50/50 border-b border-slate-100 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-                  <div>
-                    <span className="text-[10px] font-black text-indigo-400 uppercase tracking-widest mb-1 block">保險產品詳情</span>
-                    <h3 className="text-2xl font-black text-slate-800 tracking-tight">
-                      {insurances.find(i => i.id === selectedInsuranceId)?.provider} {insurances.find(i => i.id === selectedInsuranceId)?.name}
-                    </h3>
-                    <p className="text-sm text-slate-500 font-bold mt-1 inline-flex items-center gap-1">
-                      <Sparkles size={14} className="text-indigo-400" />
-                      保障項目與理賠諮詢分析
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    {insurances.find(i => i.id === selectedInsuranceId)?.coverageSummary && (
-                      <button 
-                        onClick={() => handleClearInsuranceAnalysis(selectedInsuranceId)}
-                        disabled={isClearing}
-                        className={`flex items-center gap-2 px-6 py-3 rounded-2xl transition-all font-bold text-sm shadow-sm scale-100 active:scale-95 ${confirmClearId === selectedInsuranceId ? 'bg-rose-500 text-white animate-pulse' : 'bg-slate-100 text-slate-500 hover:bg-rose-50 hover:text-rose-600'}`}
-                        title="清除分析結果"
-                      >
-                        {isClearing ? <Loader2 size={18} className="animate-spin" /> : <RotateCcw size={18} />}
-                        {confirmClearId === selectedInsuranceId ? '確定清除？' : '清除分析'}
-                      </button>
-                    )}
-                    <button 
-                      onClick={() => { setAiMode('contract'); setIsAIModalOpen(true); }}
-                      className="flex items-center gap-2 bg-indigo-600 text-white px-6 py-3 rounded-2xl hover:bg-indigo-700 transition-all font-bold text-sm shadow-xl shadow-indigo-100 active:scale-95"
-                    >
-                      <FileSearch size={20} /> AI 分析契約
-                    </button>
-                  </div>
-                </div>
-
-                <div className="flex-1 overflow-y-auto p-10 space-y-10 custom-scrollbar">
-                  {insurances.find(i => i.id === selectedInsuranceId)?.coverageSummary ? (
-                    <>
-                      <div className="bg-white p-8 rounded-[2rem] border-2 border-indigo-50 shadow-sm relative group overflow-hidden">
-                        <div className="absolute top-0 right-0 p-6 opacity-5 group-hover:opacity-10 transition-opacity">
-                          <ShieldCheck size={120} />
-                        </div>
-                        <div className="relative">
-                          <div className="flex items-center gap-3 mb-6">
-                            <div className="w-10 h-10 bg-indigo-600 text-white rounded-xl flex items-center justify-center font-black">AI</div>
-                            <span className="text-base font-black text-slate-800 uppercase tracking-widest">保障摘要報告</span>
-                          </div>
-                          <div className="text-slate-700 leading-relaxed [&>p]:mb-4 last:[&>p]:mb-0 [&>ul]:list-disc [&>ul]:pl-5 [&>ul]:mb-6 [&>ul>li]:mb-2 [&>h1]:text-2xl [&>h1]:font-black [&>h1]:text-slate-900 [&>h1]:mb-4 [&>h2]:text-xl [&>h2]:font-bold [&>h2]:text-slate-800 [&>h2]:mb-4 [&>h2]:mt-6 [&>h3]:text-lg [&>h3]:font-bold [&>h3]:text-slate-800 [&>h3]:mb-3 [&>h3]:mt-4 [&>h4]:text-md [&>h4]:font-bold [&>h4]:mb-2 [&>ol]:list-decimal [&>ol]:pl-5 [&>ol]:mb-6 [&>ol>li]:mb-2 break-words [&>p>strong]:text-indigo-600 [&>li>strong]:text-indigo-600">
-                            <Markdown>
-                              {insurances.find(i => i.id === selectedInsuranceId)?.coverageSummary || ''}
-                            </Markdown>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="bg-white p-8 rounded-[2rem] border border-slate-200 shadow-sm relative group overflow-hidden">
-                        <div className="flex items-center justify-between mb-6">
-                          <h4 className="text-lg font-black text-slate-800 flex items-center gap-2">
-                            <ShieldCheck className="text-indigo-600" />
-                            專屬方案理賠額度表
-                          </h4>
-                        </div>
-                        
-                        <PlanSettingsForm
-                          insurance={insurances.find(i => i.id === selectedInsuranceId)}
-                          onUpdate={handleUpdatePlanInfo}
-                          currentAge={currentAge}
-                          onGenerate={handleGenerateCoverageTable}
-                          isGenerating={isGeneratingTable}
-                        />
-
-                        {(() => {
-                          const ins = insurances.find(i => i.id === selectedInsuranceId);
-                          if (!ins?.planCalculatedCoverage) return null;
-                          try {
-                            const parsed = JSON.parse(ins.planCalculatedCoverage);
-                            if (!Array.isArray(parsed)) return null;
-                            return (
-                              <div className="space-y-6">
-                                {parsed.map((cat: any, i: number) => (
-                                  <div key={i} className="border border-slate-200 rounded-2xl overflow-hidden">
-                                    <div className="bg-slate-800 text-white font-bold px-5 py-3 tracking-wide">
-                                      {cat.category}
-                                    </div>
-                                    <div className="divide-y divide-slate-100">
-                                      {Array.isArray(cat.items) && cat.items.map((item: any, j: number) => (
-                                        <div key={j} className="p-5 flex justify-between items-center bg-white hover:bg-slate-50 transition-colors">
-                                          <div className="flex-1">
-                                            <div className="font-bold text-slate-700">{item.name}</div>
-                                            {item.note && <div className="text-xs text-slate-400 mt-1">{item.note}</div>}
-                                          </div>
-                                          <div className="font-black text-indigo-600 text-lg">
-                                            {item.amount}
-                                          </div>
-                                        </div>
-                                      ))}
-                                    </div>
-                                  </div>
-                                ))}
-                              </div>
-                            );
-                          } catch (err) {
-                            return null;
-                          }
-                        })()}
-                      </div>
-
-                      <div className="space-y-6 pt-6">
-                        <div className="flex items-center gap-4 mb-2">
-                           <div className="h-px bg-slate-100 flex-1"></div>
-                           <h4 className="text-xs font-black text-slate-300 uppercase tracking-[0.2em] flex items-center gap-2">
-                             互動諮詢
-                           </h4>
-                           <div className="h-px bg-slate-100 flex-1"></div>
-                        </div>
-                        <div className="space-y-4">
-                          {chatHistory.map((msg, idx) => (
-                            <div key={idx} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                              <div className={`max-w-[90%] md:max-w-[75%] p-5 rounded-[1.5rem] text-base leading-relaxed font-medium ${msg.role === 'user' ? 'bg-indigo-600 text-white rounded-tr-none shadow-lg' : 'bg-slate-100 text-slate-800 rounded-tl-none border border-slate-200'} [&>p]:mb-4 last:[&>p]:mb-0 [&>ul]:list-disc [&>ul]:pl-5 [&>ul]:mb-4 [&>h3]:text-lg [&>h3]:font-bold [&>h3]:mb-2 [&>h4]:text-md [&>h4]:font-bold [&>h4]:mb-2 [&>ol]:list-decimal [&>ol]:pl-5 [&>ol]:mb-4 break-words`}>
-                                <Markdown>
-                                  {msg.content}
-                                </Markdown>
-                              </div>
-                            </div>
-                          ))}
-                          {isChatting && (
-                            <div className="flex justify-start">
-                              <div className="bg-indigo-50/50 p-5 rounded-[1.5rem] rounded-tl-none flex items-center gap-3 text-indigo-600 font-bold text-sm border border-indigo-100">
-                                <Loader2 className="animate-spin" size={18} /> AI 正在分析契約中的理賠條款...
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    </>
-                  ) : (
-                    <div className="h-full flex flex-col items-center justify-center p-12 text-center space-y-6">
-                      <div className="w-24 h-24 bg-indigo-50 rounded-[2.5rem] flex items-center justify-center text-indigo-300 animate-pulse">
-                        <FileSearch size={48} />
-                      </div>
-                      <div>
-                        <p className="text-2xl font-black text-slate-800 tracking-tight">尚未進行契約 AI 分析</p>
-                        <p className="text-base text-slate-400 max-w-sm mt-3 mx-auto leading-relaxed">
-                          請點擊右上角「AI 分析契約」，上傳契約理賠表截圖後即可查看保障摘要，並直接詢問 AI 關於該契約的理賠問題。
-                        </p>
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {insurances.find(i => i.id === selectedInsuranceId)?.coverageSummary && (
-                  <div className="p-8 border-t border-slate-100 bg-slate-50/50">
-                    <div className="relative group">
-                      <input 
-                        type="text" 
-                        placeholder="在此輸入您的理賠疑問，例如：意外住院 5 天可以理賠多少？" 
-                        className="w-full pl-6 pr-16 py-4 bg-white border-2 border-slate-200 rounded-[1.5rem] outline-none focus:border-indigo-500 shadow-sm transition-all text-base font-medium placeholder:text-slate-300"
-                        value={chatMessage}
-                        onChange={e => setChatMessage(e.target.value)}
-                        onKeyDown={e => e.key === 'Enter' && handleChat()}
-                      />
-                      <button 
-                        onClick={handleChat}
-                        disabled={!chatMessage || isChatting}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 bg-indigo-600 text-white rounded-xl flex items-center justify-center hover:bg-indigo-700 disabled:bg-slate-300 transition-all shadow-lg active:scale-95"
-                      >
-                        <ChevronRight size={24} />
-                      </button>
-                    </div>
-                    <p className="text-[10px] text-slate-400 mt-3 text-center font-bold uppercase tracking-widest opacity-50">保險理賠僅供參考，實際請以保險公司合約規範為準</p>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
+        <CoverageOverview insurances={insurances} />
       )}
+
+      {/* Upload Clauses & Rate Table AI Modal */}
+      <InsuranceUploadModal
+        isOpen={isInsuranceUploadModalOpen}
+        onClose={() => setIsInsuranceUploadModalOpen(false)}
+        activeProfile={activeProfile}
+        onSavePolicy={async (policyData) => {
+          try {
+            const docRef = await addDoc(collection(db, 'insurances'), {
+              ...policyData,
+              uid: user.uid,
+              order: insurances.length,
+              targetPerson: activeProfile.name,
+              targetPersonId: activeProfile.id
+            });
+            setSelectedInsuranceId(docRef.id);
+            setViewMode('detail');
+            alert(`保險「${policyData.name}」條款與費率已辨識成功並儲存！`);
+          } catch (e: any) {
+            console.error('Save policy error:', e);
+            alert(`儲存失敗: ${e?.message || '未知錯誤'}`);
+          }
+        }}
+      />
 
       <AnimatePresence>
         {isAIModalOpen && (
@@ -8436,12 +8337,12 @@ ${targetIns.analysisRaw}
   );
 };
 
-const BudgetPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (target: any) => void }) => {
+const BudgetPage = ({ user, setDeleteTarget }: { user: User; setDeleteTarget: (target: any) => void }) => {
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [salaries, setSalaries] = useState<SalaryRecord[]>([]);
   const [wifeSalaries, setWifeSalaries] = useState<any[]>([]);
   const [childRecords, setChildRecords] = useState<ChildRecord[]>([]);
-  const [activeSubTab, setActiveSubTab] = useState<'general' | 'planner'>('general');
+  const [activeSubTab, setActiveSubTab] = useState<'general' | 'longterm' | 'planner'>('general');
   const [belongingFilter, setBelongingFilter] = useState<'all' | 'my' | 'wife' | 'joint' | 'childcare' | 'income'>('all');
   const [childSubTab, setChildSubTab] = useState<'planner' | 'tracker' | 'ivf'>('planner');
   const [isAdding, setIsAdding] = useState(false);
@@ -8880,6 +8781,14 @@ const BudgetPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (t
           {activeSubTab === 'general' && <motion.div layoutId="subtab" className="absolute bottom-0 left-0 right-0 h-0.5 bg-indigo-600" />}
         </button>
         <button 
+          onClick={() => setActiveSubTab('longterm')}
+          className={`px-6 py-3 text-sm font-bold transition-colors relative flex items-center gap-1.5 ${activeSubTab === 'longterm' ? 'text-indigo-600' : 'text-slate-400 hover:text-slate-600'}`}
+        >
+          <Sparkles size={14} className={activeSubTab === 'longterm' ? 'text-amber-500' : ''} />
+          <span>長期收支規劃 (10~25年)</span>
+          {activeSubTab === 'longterm' && <motion.div layoutId="subtab" className="absolute bottom-0 left-0 right-0 h-0.5 bg-indigo-600" />}
+        </button>
+        <button 
           onClick={() => setActiveSubTab('planner')}
           className={`px-6 py-3 text-sm font-bold transition-colors relative ${activeSubTab === 'planner' ? 'text-indigo-600' : 'text-slate-400 hover:text-slate-600'}`}
         >
@@ -9193,6 +9102,14 @@ const BudgetPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (t
         })}
       </div>
       </>
+      ) : activeSubTab === 'longterm' ? (
+        <LongTermFinancialPlanner
+          user={user}
+          salaries={salaries}
+          wifeSalaries={wifeSalaries}
+          budgets={budgets}
+          currentStats={stats}
+        />
       ) : (
         <div className="space-y-8">
           <div className="flex bg-slate-100 p-1 rounded-xl w-fit">
