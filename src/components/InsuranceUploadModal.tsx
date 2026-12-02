@@ -147,7 +147,7 @@ ${rateText ? `【額外貼入之費率表文字】：\n${rateText}\n` : ''}
       }));
 
       const res = await genericAiCall({
-        model: 'gemini-3.8-flash',
+        model: 'gemini-4-hydrogen',
         contents: [{
           role: 'user',
           parts: [

@@ -31,13 +31,43 @@ function getGenAiClient(): GoogleGenAI {
 
 // Map requested models to current supported and stable models
 function resolveModel(modelName?: string): string {
-  if (!modelName) return "gemini-3.6-flash";
+  if (!modelName) return "gemini-4-hydrogen";
   const m = modelName.trim().toLowerCase();
-  if (m === "gemini-3.8-flash") return "gemini-3.6-flash";
-  if (m === "gemini-flash" || m === "gemini-flash-latest") return "gemini-3.6-flash";
-  if (m.includes("2.5") || m.includes("2.0") || m.includes("1.5")) return "gemini-3.6-flash";
-  if (m.includes("pro") && !m.includes("flash")) return "gemini-4-argon";
-  return modelName;
+  if (
+    m === "gemini-3.8-flash" ||
+    m === "gemini-3.6-flash" ||
+    m === "gemini-3.5-flash" ||
+    m === "gemini-flash" ||
+    m === "gemini-flash-latest" ||
+    m.includes("2.5") ||
+    m.includes("2.0") ||
+    m.includes("1.5")
+  ) {
+    return "gemini-4-hydrogen";
+  }
+  if (m === "gemini-flash-lite" || m === "flash-lite") {
+    return "gemini-3.1-flash-lite";
+  }
+  if (m === "gemini-4-hydrogen" || m === "gemini-3.1-flash-lite") {
+    return m;
+  }
+  return "gemini-4-hydrogen";
+}
+
+function sanitizeConfigForModel(modelName: string, cfg: Record<string, any>): Record<string, any> {
+  const clean = { ...cfg };
+  if (modelName.startsWith("gemini-4-")) {
+    delete clean.temperature;
+    delete clean.topP;
+    delete clean.topK;
+    delete clean.candidateCount;
+    if (clean.thinkingConfig && "thinkingBudget" in clean.thinkingConfig) {
+      const { thinkingBudget: _ignored, ...restThinking } = clean.thinkingConfig;
+      clean.thinkingConfig = Object.keys(restThinking).length > 0 ? restThinking : undefined;
+      if (!clean.thinkingConfig) delete clean.thinkingConfig;
+    }
+  }
+  return clean;
 }
 
 function safeParseJson(text: string): any {
@@ -159,11 +189,10 @@ async function startServer() {
         mergedConfig.tools = tools;
       }
 
-      // Candidate models fallback chain to ensure high availability
+      // Candidate models fallback chain using active Gemini 4 / 3.1 models
       const candidateModels = [
         targetModel,
-        "gemini-3.6-flash",
-        "gemini-3.5-flash",
+        "gemini-4-hydrogen",
         "gemini-3.1-flash-lite"
       ].filter((m, idx, arr) => arr.indexOf(m) === idx);
 
@@ -172,16 +201,19 @@ async function startServer() {
 
       for (const m of candidateModels) {
         try {
-          response = await ai.models.generateContent({
-            model: m,
-            contents: resolvedContents,
-            config: mergedConfig
-          });
+          response = await withRetry(
+            () =>
+              ai.models.generateContent({
+                model: m,
+                contents: resolvedContents,
+                config: sanitizeConfigForModel(m, mergedConfig)
+              }),
+            2,
+            800
+          );
           if (response) break;
         } catch (err: any) {
           lastErr = err;
-          const msg = err?.message || String(err);
-          console.warn(`Model ${m} failed (${err?.status || 'error'}: ${msg.slice(0, 80)}). Trying fallback model...`);
           continue;
         }
       }
@@ -199,7 +231,8 @@ async function startServer() {
       });
     } catch (error: any) {
       console.error("Server-side Gemini generation error:", error);
-      res.status(422).json({
+      const status = typeof error?.status === "number" && error.status >= 400 ? error.status : 500;
+      res.status(status).json({
         error: error?.message || "Failed to generate content with Gemini API",
         details: String(error)
       });
@@ -243,8 +276,7 @@ async function startServer() {
 
       const candidateModels = [
         targetModel,
-        "gemini-3.6-flash",
-        "gemini-3.5-flash",
+        "gemini-4-hydrogen",
         "gemini-3.1-flash-lite"
       ].filter((m, idx, arr) => arr.indexOf(m) === idx);
 
@@ -253,11 +285,16 @@ async function startServer() {
 
       for (const m of candidateModels) {
         try {
-          responseStream = await ai.models.generateContentStream({
-            model: m,
-            contents: resolvedContents,
-            config: mergedConfig
-          });
+          responseStream = await withRetry(
+            () =>
+              ai.models.generateContentStream({
+                model: m,
+                contents: resolvedContents,
+                config: sanitizeConfigForModel(m, mergedConfig)
+              }),
+            2,
+            800
+          );
           if (responseStream) break;
         } catch (err: any) {
           lastStreamErr = err;
@@ -279,8 +316,9 @@ async function startServer() {
       res.end();
     } catch (error: any) {
       console.error("Server-side Gemini streaming error:", error);
+      const status = typeof error?.status === "number" && error.status >= 400 ? error.status : 500;
       if (!res.headersSent) {
-        res.status(422).json({ error: error?.message || "Failed to stream content with Gemini API" });
+        res.status(status).json({ error: error?.message || "Failed to stream content with Gemini API" });
       } else {
         res.write(`data: ${JSON.stringify({ error: error?.message || "Stream interrupted" })}\n\n`);
         res.end();

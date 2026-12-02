@@ -106,7 +106,7 @@ export default function IvfExpenses({ user, setDeleteTarget }: { user: any, setD
 注意：如果有多頁，每一頁如果是獨立的收據，請分成不同的項目；如果是一張收據有多張圖片請合併成一個項目。`;
 
       const parsedResult = await genericAiCall({
-        model: 'gemini-3.8-flash',
+        model: 'gemini-4-hydrogen',
         contents: [
           {
             role: 'user',

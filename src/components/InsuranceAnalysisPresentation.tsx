@@ -2,7 +2,6 @@ import React, { useState, useMemo } from 'react';
 import { 
   Heart, 
   Clock, 
-  Users, 
   FileText, 
   Table, 
   Check, 
@@ -124,6 +123,12 @@ export const InsuranceAnalysisPresentation: React.FC<Props> = ({
   // Delete product confirmation modal
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [inlineToast, setInlineToast] = useState<string | null>(null);
+
+  const triggerToast = (msg: string) => {
+    setInlineToast(msg);
+    setTimeout(() => setInlineToast(null), 2600);
+  };
 
   // Available clauses: fallback to XDC or DCF clauses if policy has no parsed clauses
   const effectiveClauses: InsuranceClause[] = useMemo(() => {
@@ -368,16 +373,21 @@ export const InsuranceAnalysisPresentation: React.FC<Props> = ({
   };
 
   return (
-    <div className="bg-slate-50/50 min-h-screen pb-20">
+    <div className="bg-slate-50/50 dark:bg-slate-950/60 min-h-screen pb-20 rounded-2xl">
+      {inlineToast && (
+        <div className="fixed bottom-24 md:bottom-6 right-4 sm:right-6 z-50 bg-slate-900 dark:bg-indigo-600 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-xl border border-slate-700/60 animate-in fade-in">
+          {inlineToast}
+        </div>
+      )}
       {/* Top Header / Policy Selector Bar */}
-      <div className="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs">
+      <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 sticky top-0 z-30 shadow-xs rounded-t-2xl">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             {onBack && (
               <button 
                 onClick={onBack}
-                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
-                title="返回總覽"
+                className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors"
+                title="返回保單規劃"
               >
                 <ChevronLeft size={20} />
               </button>
@@ -389,10 +399,10 @@ export const InsuranceAnalysisPresentation: React.FC<Props> = ({
                 <select
                   value={insurance.id}
                   onChange={(e) => onSelectInsurance(e.target.value)}
-                  className="bg-transparent hover:bg-slate-50 border border-transparent hover:border-slate-200 focus:border-amber-500 rounded-xl px-2.5 py-1 text-sm sm:text-base font-black text-slate-800 outline-none cursor-pointer pr-7"
+                  className="bg-transparent hover:bg-slate-50 dark:hover:bg-slate-800 border border-transparent hover:border-slate-200 dark:hover:border-slate-700 focus:border-amber-500 rounded-xl px-2.5 py-1 text-sm sm:text-base font-black text-slate-800 dark:text-slate-100 outline-none cursor-pointer pr-7 max-w-[260px] sm:max-w-md truncate"
                 >
                   {allInsurances.map(ins => (
-                    <option key={ins.id} value={ins.id}>
+                    <option key={ins.id} value={ins.id} className="dark:bg-slate-900">
                       {ins.provider} {ins.name} {ins.code ? `(${ins.code})` : ''}
                     </option>
                   ))}
@@ -440,45 +450,45 @@ export const InsuranceAnalysisPresentation: React.FC<Props> = ({
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 pb-12 space-y-6">
-        {/* Main Header Card - Exactly matching Screenshot 1 */}
-        <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-xs space-y-6">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-12 space-y-6">
+        {/* Main Header Card */}
+        <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 sm:p-8 border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-6">
           <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
             <div>
-              <h1 className="text-2xl sm:text-3xl font-black text-slate-800 tracking-tight">
+              <h1 className="text-2xl sm:text-3xl font-black text-slate-800 dark:text-slate-100 tracking-tight">
                 {insurance.provider} {insurance.name} {insurance.code && !insurance.name.includes(insurance.code) ? `(${insurance.code})` : ''}
               </h1>
               
-              {/* Badges: ♡ 主約保險, ⏱ 終身保險, 👤 過去一個月有 1,958 人加入試算表 */}
-              <div className="flex flex-wrap items-center gap-4 mt-3 text-xs sm:text-sm text-slate-500 font-medium">
-                <span className="inline-flex items-center gap-1.5 text-slate-600 font-bold">
-                  <Heart size={14} className="text-slate-400 fill-slate-100" />
-                  {insurance.policyCategory === 'rider' ? '附約保險' : '主約保險'}
+              {/* Clean metadata separated by middot */}
+              <div className="flex flex-wrap items-center gap-2.5 mt-3 text-xs sm:text-sm text-slate-500 dark:text-slate-400 font-medium">
+                <span className="inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-200 font-bold">
+                  <Heart size={14} className="text-slate-400" />
+                  {insurance.policyCategory === 'rider' ? '附約保險' : insurance.policyCategory === 'waiver' ? '豁免附約' : '主約保險'}
                 </span>
-                <span className="inline-flex items-center gap-1.5 text-slate-600 font-bold">
+                <span className="text-slate-300 dark:text-slate-700">·</span>
+                <span className="inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-200 font-bold">
                   <Clock size={14} className="text-slate-400" />
                   {insurance.coveragePeriod === 'term' ? '定期保險' : '終身保險'}
                 </span>
-                <span className="inline-flex items-center gap-1.5 text-slate-500">
-                  <Users size={14} className="text-slate-400" />
-                  過去一個月有 <span className="font-bold text-slate-700">{(insurance.popularCount || 1958).toLocaleString()}</span> 人加入試算表
+                <span className="text-slate-300 dark:text-slate-700">·</span>
+                <span className="text-slate-600 dark:text-slate-300 font-bold">
+                  {isNaturalRate ? '自然費率 (隨年齡調整)' : '平準費率'}
                 </span>
               </div>
             </div>
 
             {/* Document Action Buttons: [DM] [條款] [費率] [刪除商品] */}
-            {/* Document Action Buttons: [DM] [條款] [費率] [刪除商品] - Exactly matching screenshot */}
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => {
                   if (insurance.dmUrl || insurance.link) {
-                    window.open(insurance.dmUrl || insurance.link, '_blank');
+                    window.open(insurance.dmUrl || insurance.link, '_blank', 'noopener,noreferrer');
                   } else {
-                    window.open('https://www.transglobe.com.tw', '_blank');
+                    triggerToast('此商品尚未設定官方 DM 或介紹連結');
                   }
                 }}
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-slate-600 bg-white hover:bg-slate-50 border border-slate-200 shadow-2xs transition-all cursor-pointer"
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-200 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 shadow-2xs transition-all cursor-pointer whitespace-nowrap"
                 title="查看商品 DM 介紹"
               >
                 <FileText size={14} className="text-slate-400" />
@@ -860,8 +870,8 @@ export const InsuranceAnalysisPresentation: React.FC<Props> = ({
                 </div>
 
                 <button
-                  onClick={() => alert('感謝您的反饋！此保單條款數據已送交人工覆核。')}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-500 hover:text-slate-700 transition-all shadow-2xs"
+                  onClick={() => triggerToast('感謝您的反饋，已記錄本次條款核對需求')}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 text-xs font-bold text-slate-500 dark:text-slate-300 hover:text-slate-700 transition-all shadow-2xs"
                 >
                   <AlertTriangle size={13} className="text-slate-400" />
                   <span>回報有誤</span>
@@ -1399,11 +1409,10 @@ export const InsuranceAnalysisPresentation: React.FC<Props> = ({
             </div>
 
             {/* Current Simulation Condition Banner */}
-            <div className="p-4 px-6 bg-amber-50 border-b border-amber-200/70 flex flex-wrap items-center justify-between gap-3 text-xs">
-              <div className="flex items-center gap-2 font-bold text-amber-900">
-                <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
+            <div className="p-4 px-6 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200/70 dark:border-amber-900/60 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2 font-bold text-amber-900 dark:text-amber-200 flex-wrap">
                 <span>目前試算條件：</span>
-                <span className="bg-white px-2 py-0.5 rounded-md border border-amber-200">
+                <span className="bg-white dark:bg-slate-900 px-2 py-0.5 rounded-md border border-amber-200 dark:border-amber-800">
                   {selectedAge} 歲
                 </span>
                 <span className="bg-white px-2 py-0.5 rounded-md border border-amber-200">

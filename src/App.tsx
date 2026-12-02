@@ -55,7 +55,10 @@ import {
   Coffee,
   Heart,
   Banknote,
-  CalendarRange
+  CalendarRange,
+  Sun,
+  Moon,
+  Menu
 } from 'lucide-react';
 import { 
   askChildBudgetAdvisor, 
@@ -95,13 +98,12 @@ import {
 import { MockTradingPage } from './components/MockTradingPage';
 import { ChildcarePlanner } from './components/ChildcarePlanner';
 import IvfExpenses from './components/IvfExpenses';
-import { PremiumTrendOverview } from './components/PremiumTrendOverview';
-import { ComboSettingsPlan } from './components/ComboSettingsPlan';
 import { InsuranceProfileHeader } from './components/InsuranceProfileHeader';
 import { InsurancePolicyContent } from './components/InsurancePolicyContent';
 import { InsuranceTrendAndMatrix } from './components/InsuranceTrendAndMatrix';
 import { InsuranceAnalysisPresentation } from './components/InsuranceAnalysisPresentation';
 import { InsuranceUploadModal } from './components/InsuranceUploadModal';
+import { InsuranceCatalogView } from './components/InsuranceCatalogView';
 import { LongTermFinancialPlanner } from './components/LongTermFinancialPlanner';
 import { DEFAULT_INSURANCE_PROFILES, BABY_SAMPLE_POLICIES } from './data/insuranceConstants';
 import { InsuranceProfile } from './types';
@@ -342,7 +344,7 @@ const analyzeSalaryInput = async (input: { text?: string, image?: string, mimeTy
   }
 
   const result = await genericAiCall({
-    model: "gemini-3.8-flash",
+    model: "gemini-4-hydrogen",
     contents: { parts: contents },
     responseSchema: {
       type: Type.ARRAY,
@@ -407,7 +409,7 @@ const analyzeTaxDocument = async (fileBase64: string, mimeType: string) => {
   2. 數值均為數字類型。`;
 
   const result = await genericAiCall({
-    model: "gemini-3.8-flash",
+    model: "gemini-4-hydrogen",
     contents: {
       parts: [
         { text: prompt },
@@ -453,7 +455,7 @@ const analyzeTaxStandards = async (fileBase64: string, mimeType: string) => {
   3. 級距請按金額從小到大排列。`;
 
   const result = await genericAiCall({
-    model: "gemini-3.8-flash",
+    model: "gemini-4-hydrogen",
     contents: {
       parts: [
         { text: prompt },
@@ -3140,7 +3142,7 @@ ${text}
 }`;
 
       const result = await genericAiCall({
-        model: "gemini-3.8-flash",
+        model: "gemini-4-hydrogen",
         contents: { parts: [{ text: prompt }] },
         responseSchema: {
           type: Type.OBJECT,
@@ -4089,7 +4091,7 @@ const StockPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (ta
       請只回傳 JSON 陣列，不要有其他文字。`;
 
       const result = await genericAiCall({
-        model: "gemini-3.8-flash",
+        model: "gemini-4-hydrogen",
         contents: {
           parts: [
             { text: prompt },
@@ -5902,20 +5904,12 @@ const TaxPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (targ
 
   const handleDeleteTax = async (id: string, name: string, e: React.MouseEvent | React.TouchEvent) => {
     e?.stopPropagation();
-    console.log('Delete button clicked for ID:', id);
-    if (!id) {
-      window.alert('錯誤：無法獲取紀錄 ID');
-      return;
-    }
-    
+    if (!id) return;
     setDeleteTarget({ type: 'taxes', id, name: `${name} 年度稅務紀錄` });
   };
 
   const handleDeleteStandard = async (id: string, year: string | number) => {
-    if (!id) {
-      window.alert('錯誤：無法獲取參數 ID');
-      return;
-    }
+    if (!id) return;
     setDeleteTarget({ type: 'taxStandards', id, name: `${year} 年度稅務參數` });
   };
 
@@ -6604,1194 +6598,48 @@ const TaxPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (targ
   );
 };
 
-const XHR_BENEFITS: Record<string, { ward: number, surgery: number, medical: number, dailySelect: number, accDevice: number }> = {
-  "計畫一": { ward: 500, surgery: 27500, medical: 25000, dailySelect: 280, accDevice: 2000 },
-  "計畫二": { ward: 1000, surgery: 35000, medical: 50000, dailySelect: 560, accDevice: 3000 },
-  "計畫三": { ward: 1500, surgery: 40000, medical: 65000, dailySelect: 840, accDevice: 4000 },
-  "計畫四": { ward: 2000, surgery: 45000, medical: 70000, dailySelect: 1120, accDevice: 5000 },
-  "計畫五": { ward: 3000, surgery: 55000, medical: 120000, dailySelect: 1680, accDevice: 6000 },
-  "計畫六": { ward: 4000, surgery: 65000, medical: 135000, dailySelect: 2240, accDevice: 7000 }
-};
-
-const XHR_MALE_RATES: number[][] = [
-  [755, 1345, 1756, 2059, 3147, 3731], // 0-4
-  [451, 802, 1047, 1226, 1876, 2224],  // 5-9
-  [400, 714, 932, 1092, 1668, 1976],   // 10-14
-  [414, 735, 959, 1125, 1719, 2038],   // 15-19
-  [472, 840, 1096, 1284, 1965, 2328],  // 20-24
-  [561, 1001, 1307, 1532, 2340, 2774], // 25-29
-  [687, 1226, 1598, 1874, 2864, 3394], // 30-34
-  [845, 1505, 1964, 2301, 3519, 4171], // 35-39
-  [1038, 1848, 2413, 2828, 4324, 5126], // 40-44
-  [1278, 2274, 2969, 3478, 5319, 6305], // 45-49
-  [1567, 2789, 3641, 4268, 6524, 7733], // 50-54
-  [1909, 3400, 4438, 5200, 7952, 9425], // 55-59
-  [2249, 4005, 5227, 6127, 9366, 11102], // 60-64
-  [2538, 4519, 5899, 6914, 10569, 12529], // 65-69
-  [3012, 5365, 7002, 8206, 12547, 14872], // 70-74
-  [3246, 5781, 7547, 8845, 13522, 16027]  // 75-80
-];
-
-const XHR_FEMALE_RATES: number[][] = [
-  [674, 1200, 1567, 1835, 2805, 3326], // 0-4
-  [466, 831, 1084, 1269, 1941, 2302],  // 5-9
-  [607, 1081, 1413, 1655, 2531, 3000], // 10-14
-  [898, 1599, 2085, 2445, 3738, 4431], // 15-19
-  [1041, 1856, 2424, 2840, 4344, 5148], // 20-24
-  [1119, 1991, 2598, 3045, 4654, 5518], // 25-29
-  [1147, 2042, 2666, 3124, 4775, 5662], // 30-34
-  [1151, 2048, 2674, 3134, 4791, 5678], // 35-39
-  [1151, 2049, 2675, 3135, 4794, 5682], // 40-44
-  [1171, 2086, 2721, 3189, 4876, 5780], // 45-49
-  [1227, 2185, 2852, 3342, 5109, 6055], // 50-54
-  [1328, 2367, 3091, 3621, 5535, 6561], // 55-59
-  [1460, 2600, 3393, 3978, 6081, 7208], // 60-64
-  [1927, 3433, 4480, 5251, 8028, 9516], // 65-69
-  [3185, 5672, 7402, 8675, 13264, 15721], // 70-74
-  [4984, 8874, 11582, 13575, 20754, 24600] // 75-80
-];
-
-const isPlanBased = (ins: any) => {
-  const coverageStr = String(ins?.planCoverage || '').trim();
-  const options = ins?.planOptions || [];
-  const rateTableStr = ins?.rateTableJSON || '';
-  
-  const hasPlanInCoverage = coverageStr.includes('計畫') || coverageStr.includes('計劃') || /plan/i.test(coverageStr);
-  const hasPlanInOptions = options.some((opt: string) => opt.includes('計畫') || opt.includes('計劃') || /plan/i.test(opt));
-  const hasPlanInRateTable = rateTableStr.includes('計畫') || rateTableStr.includes('計劃') || /plan/i.test(rateTableStr);
-  
-  return hasPlanInCoverage || hasPlanInOptions || hasPlanInRateTable;
-};
-
-const normalizeName = (s: string) => {
-  return String(s || '')
-    .toLowerCase()
-    .replace(/性/g, '')
-    .replace(/[　\s\-_:\(\)]/g, '')
-    .replace(/畫/g, '划')
-    .replace(/划/g, '劃')
-    .trim();
-};
-
-const getPlanNormalizedKey = (s: string) => {
-  let str = String(s || '').toLowerCase()
-    .replace(/[畫活]/g, '劃')
-    .replace(/[　\s\-_:\(\)計畫別計劃別plan]/g, '')
-    .trim();
-  
-  const chineseToNum: Record<string, string> = {
-    '一': '1', '壹': '1',
-    '二': '2', '貳': '2',
-    '三': '3', '參': '3',
-    '四': '4', '肆': '4',
-    '五': '5', '伍': '5',
-    '六': '6', '陸': '6',
-    '七': '7', '柒': '7',
-    '八': '8', '捌': '8',
-    '九': '9', '玖': '9',
-    '十': '10', '拾': '10'
-  };
-  
-  for (const [cn, num] of Object.entries(chineseToNum)) {
-    str = str.replace(new RegExp(cn, 'g'), num);
-  }
-  return str;
-};
-
-const extractNum = (str: string) => {
-  const cnNums: Record<string, string> = { '一':'1', '二':'2', '三':'3', '四':'4', '五':'5', '六':'6', '七':'7', '八':'8', '九':'10' };
-  let normalized = str;
-  for (const [key, val] of Object.entries(cnNums)) {
-    normalized = normalized.replace(new RegExp(key, 'g'), val);
-  }
-  const match = normalized.match(/\d+/);
-  return match ? match[0] : null;
-};
-
-const isTermOrPlanMatch = (a: string, b: string) => {
-  const normA = normalizeName(a);
-  const normB = normalizeName(b);
-  if (!normA || !normB) return false;
-  
-  if (normA === normB || normA.includes(normB) || normB.includes(normA)) return true;
-  
-  const numA = extractNum(normA);
-  const numB = extractNum(normB);
-  if (numA && numB && numA === numB) return true;
-  
-  const keyA = getPlanNormalizedKey(normA);
-  const keyB = getPlanNormalizedKey(normB);
-  if (keyA && keyB && (keyA === keyB || keyA.includes(keyB) || keyB.includes(keyA))) {
-    return true;
-  }
-  
-  return false;
-};
-
-const CircularProgress = ({ percent, colorClass, ringColorClass, label }: { percent: number, colorClass: string, ringColorClass: string, label: string }) => {
-  const radius = 30;
-  const circumference = 2 * Math.PI * radius;
-  const offset = circumference - (Math.min(100, Math.max(0, percent)) / 100) * circumference;
-  
-  return (
-    <div className="flex flex-col items-center">
-      <div className="relative w-20 h-20 flex items-center justify-center">
-        <svg className="w-full h-full transform -rotate-90">
-          <circle
-            cx="40"
-            cy="40"
-            r={radius}
-            className="stroke-slate-100"
-            strokeWidth="6"
-            fill="transparent"
-          />
-          <circle
-            cx="40"
-            cy="40"
-            r={radius}
-            className={`stroke-current ${colorClass}`}
-            strokeWidth="6"
-            fill="transparent"
-            strokeDasharray={circumference}
-            strokeDashoffset={offset}
-            strokeLinecap="round"
-          />
-        </svg>
-        <span className="absolute font-black text-slate-700 text-sm">{Math.round(percent)}%</span>
-      </div>
-      <span className="text-xs font-bold text-slate-400 mt-2">{label}</span>
-    </div>
-  );
-};
-
-const CoverageOverview = ({ insurances }: { insurances: Insurance[] }) => {
-  const cancerItems: any[] = [];
-  const medicalItems: any[] = [];
-  const deathItems: any[] = [];
-
-  insurances.forEach(ins => {
-    const isXhr = normalizeName(ins.name).includes('xhr') || normalizeName(ins.name).includes('醫療費用');
-    if (ins.name.includes('癌症') || ins.type?.includes('癌症') || ins.name.includes('XDC')) {
-      cancerItems.push({ name: ins.name, coverage: ins.planCoverage || '50萬' });
-    } else if (ins.name.includes('壽') || ins.type?.includes('壽') || ins.name.includes('FI4') || ins.type?.includes('身故')) {
-      deathItems.push({ name: ins.name, coverage: ins.planCoverage || '10萬' });
-    } else {
-      medicalItems.push({ name: ins.name, coverage: ins.planCoverage || (isXhr ? '計畫五' : '無資訊') });
-    }
-  });
-
-  const cancerPct = cancerItems.length > 0 ? 100 : 0;
-  const medicalPct = medicalItems.length > 0 ? 100 : 0;
-  const deathPct = deathItems.length > 0 ? 100 : 0;
-
-  const getAmountStr = (item: any) => {
-    return item.coverage || '無資訊';
-  };
-
-  return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm flex flex-col">
-          <CircularProgress percent={cancerPct} colorClass="text-rose-400" ringColorClass="border-rose-400" label="重度癌症" />
-          <div className="mt-8 bg-rose-50/30 rounded-2xl p-4 flex-1">
-            <ul className="space-y-2 text-sm text-slate-600 font-medium">
-              {cancerItems.length > 0 ? cancerItems.map((item, idx) => (
-                <li key={idx} className="flex items-start gap-2">
-                  <div className="w-1 h-4 bg-rose-400 rounded-full shrink-0 mt-0.5"></div>
-                  <span>{item.name} <span className="text-slate-400 ml-1">{getAmountStr(item)}</span></span>
-                </li>
-              )) : (
-                <li className="text-slate-400 italic text-center py-4">尚無相關理賠項目</li>
-              )}
-            </ul>
-          </div>
-        </div>
-
-        {/* Medical */}
-        <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm flex flex-col">
-          <CircularProgress percent={medicalPct} colorClass="text-sky-500" ringColorClass="border-sky-500" label="醫療" />
-          <div className="mt-8 bg-sky-50/30 rounded-2xl p-4 flex-1">
-            <ul className="space-y-2 text-sm text-slate-600 font-medium">
-              {medicalItems.length > 0 ? medicalItems.map((item, idx) => (
-                <li key={idx} className="flex items-start gap-2">
-                  <div className="w-1 h-4 bg-sky-400 rounded-full shrink-0 mt-0.5"></div>
-                  <span>{item.name} <span className="text-slate-400 ml-1">{getAmountStr(item)}</span></span>
-                </li>
-              )) : (
-                <li className="text-slate-400 italic text-center py-4">尚無相關理賠項目</li>
-              )}
-            </ul>
-          </div>
-        </div>
-
-        {/* Death */}
-        <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm flex flex-col">
-          <CircularProgress percent={deathPct} colorClass="text-emerald-500" ringColorClass="border-emerald-500" label="身故" />
-          <div className="mt-8 bg-emerald-50/30 rounded-2xl p-4 flex-1">
-            <ul className="space-y-2 text-sm text-slate-600 font-medium">
-              {deathItems.length > 0 ? deathItems.map((item, idx) => (
-                <li key={idx} className="flex items-start gap-2">
-                  <div className="w-1 h-4 bg-emerald-400 rounded-full shrink-0 mt-0.5"></div>
-                  <span>{item.name} <span className="text-slate-400 ml-1">{getAmountStr(item)}</span></span>
-                </li>
-              )) : (
-                <li className="text-slate-400 italic text-center py-4">尚無相關理賠項目</li>
-              )}
-            </ul>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-const PlanSettingsForm = ({ insurance, onUpdate, currentAge, onGenerate, isGenerating }: any) => {
-  const isPlanStyle = isPlanBased(insurance);
-  const [localAge, setLocalAge] = useState<number>(insurance.planAge || currentAge);
-  const [localGender, setLocalGender] = useState<string>(insurance.planGender || '');
-  const [localTerm, setLocalTerm] = useState<string>(insurance.planTerm || '');
-  const [localCoverage, setLocalCoverage] = useState<string>(insurance.planCoverage || '');
-
-  useEffect(() => {
-    if (insurance.id) {
-      setLocalAge(insurance.planAge || currentAge);
-      setLocalGender(insurance.planGender || '');
-      setLocalTerm(insurance.planTerm || '');
-      setLocalCoverage(insurance.planCoverage || '');
-    }
-  }, [insurance.id, currentAge]);
-
-  const handleUpdateField = (field: string, value: any) => {
-    onUpdate(insurance.id, { [field]: value });
-  };
-
-  const isFormValid = localAge && localGender && (isPlanStyle ? true : localTerm) && localCoverage;
-
-  return (
-    <div className="bg-slate-50 p-6 rounded-2xl mb-8">
-      <h5 className="text-sm font-bold text-slate-500 mb-4 uppercase tracking-widest flex items-center justify-between">
-        <span>目前方案設定 (填寫後自動儲存)</span>
-        {!isFormValid && <span className="text-[10px] text-amber-600 animate-pulse bg-amber-100 px-2 py-0.5 rounded-lg font-black">請填寫所有欄位以產生額度表</span>}
-      </h5>
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div>
-          <label className="text-xs font-bold text-slate-400 block mb-1">起保年齡</label>
-          <input 
-            type="number" 
-            value={localAge} 
-            onChange={(e) => setLocalAge(parseInt(e.target.value) || 0)}
-            onBlur={() => handleUpdateField('planAge', localAge)}
-            className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 outline-none focus:border-indigo-500 font-medium text-sm text-slate-700"
-            placeholder="例: 32"
-          />
-        </div>
-        <div>
-          <label className="text-xs font-bold text-slate-400 block mb-1">性別</label>
-          <select 
-            value={localGender} 
-            onChange={(e) => {
-              const val = e.target.value;
-              setLocalGender(val);
-              handleUpdateField('planGender', val);
-            }}
-            className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 outline-none focus:border-indigo-500 font-medium text-sm text-slate-700"
-          >
-            <option value="">請選擇</option>
-            <option value="男性">男性</option>
-            <option value="女性">女性</option>
-          </select>
-        </div>
-        {!isPlanStyle && (
-          <div>
-            <label className="text-xs font-bold text-slate-400 block mb-1">繳費年期</label>
-            <input 
-              type="text" 
-              value={localTerm} 
-              onChange={(e) => setLocalTerm(e.target.value)}
-              onBlur={() => handleUpdateField('planTerm', localTerm)}
-              className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 outline-none focus:border-indigo-500 font-medium text-sm text-slate-700"
-              placeholder="例: 20年期"
-            />
-          </div>
-        )}
-        <div>
-          <label className="text-xs font-bold text-slate-400 block mb-1">保額 / 計畫別</label>
-          {isPlanStyle && insurance.planOptions && insurance.planOptions.length > 0 ? (
-            <select
-              value={localCoverage}
-              onChange={(e) => setLocalCoverage(e.target.value)}
-              onBlur={() => handleUpdateField('planCoverage', localCoverage)}
-              className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 outline-none focus:border-indigo-500 font-medium text-sm text-slate-700 appearance-none"
-            >
-              <option value="" disabled>請選擇</option>
-              {insurance.planOptions.map((opt: string, idx: number) => (
-                <option key={idx} value={opt}>{opt}</option>
-              ))}
-            </select>
-          ) : (
-            <input 
-              type="text" 
-              value={localCoverage} 
-              onChange={(e) => setLocalCoverage(e.target.value)}
-              onBlur={() => handleUpdateField('planCoverage', localCoverage)}
-              className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 outline-none focus:border-indigo-500 font-medium text-sm text-slate-700"
-              placeholder="例: 20萬 或 計畫5"
-            />
-          )}
-        </div>
-      </div>
-
-      {insurance.planCalculatedPremium && (
-        <div className="mt-6 bg-amber-50/50 border border-amber-100 rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex flex-col">
-            <span className="text-[10px] font-bold text-amber-800 uppercase tracking-wider mb-0.5">當年度預估保費</span>
-            <p className="text-xs text-amber-600 font-medium leading-relaxed">
-              適用：【定期續約型費率】無繳費年限，隨年齡增長滾動調整。目前以現行年齡 {(insurance.planAge || currentAge)} 歲對應「{insurance.planCoverage || '計畫五'}」計算。
-            </p>
-          </div>
-          <span className="text-lg font-black text-amber-600 shrink-0">{insurance.planCalculatedPremium}</span>
-        </div>
-      )}
-
-      <div className="mt-6 flex justify-end">
-        <button
-          onClick={() => onGenerate(insurance.id)}
-          disabled={!isFormValid || isGenerating}
-          className="bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold px-6 py-2.5 rounded-xl transition-all shadow-sm flex items-center gap-2 text-sm"
-        >
-          {isGenerating ? '正在產生中...' : '重新分析計算此方案'}
-        </button>
-      </div>
-    </div>
-  );
-};
-
-const InsurancePage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (target: any) => void }) => {
+const InsurancePage = ({
+  user,
+  setDeleteTarget,
+  showToast
+}: {
+  user: User;
+  setDeleteTarget: (target: any) => void;
+  showToast: (msg: string) => void;
+}) => {
   const [insurances, setInsurances] = useState<Insurance[]>([]);
-  const [premiums, setPremiums] = useState<InsurancePremium[]>([]);
-  const [isAdding, setIsAdding] = useState(false);
-  const [newInsurance, setNewInsurance] = useState<Partial<Insurance>>({ name: '', provider: '', type: '' });
-  
-  const [isAIModalOpen, setIsAIModalOpen] = useState(false);
-  const [aiFileDatas, setAiFileDatas] = useState<{ url: string, type: string, name: string }[]>([]);
-  const [isAIProcessing, setIsAIProcessing] = useState(false);
-  const [isGeneratingTable, setIsGeneratingTable] = useState(false);
-  const [aiMode, setAiMode] = useState<'premium' | 'contract' | 'new_insurance'>('premium'); // New state for AI mode
-  const [confirmClearId, setConfirmClearId] = useState<string | null>(null);
-  const [isClearing, setIsClearing] = useState(false);
-
-  // Coverage Analysis & Profile States
   const [profiles, setProfiles] = useState<InsuranceProfile[]>(DEFAULT_INSURANCE_PROFILES);
   const [activeProfileId, setActiveProfileId] = useState<string>('profile_baby');
   const [selectedInsuranceId, setSelectedInsuranceId] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<'planner' | 'table' | 'overview' | 'detail' | 'combo'>('planner');
+  const [viewMode, setViewMode] = useState<'planner' | 'detail' | 'catalog'>('planner');
   const [isInsuranceUploadModalOpen, setIsInsuranceUploadModalOpen] = useState(false);
-  const [chatMessage, setChatMessage] = useState('');
-  const [isChatting, setIsChatting] = useState(false);
-  const [chatHistory, setChatHistory] = useState<{ role: 'user' | 'assistant', content: string }[]>([]);
 
   const activeProfile = useMemo(() => {
     return profiles.find(p => p.id === activeProfileId) || profiles[0] || DEFAULT_INSURANCE_PROFILES[0];
   }, [profiles, activeProfileId]);
 
-  const BIRTHDAY = new Date('1988-09-27');
-  const currentAge = useMemo(() => {
-    const today = new Date();
-    let age = today.getFullYear() - BIRTHDAY.getFullYear();
-    const m = today.getMonth() - BIRTHDAY.getMonth();
-    if (m < 0 || (m === 0 && today.getDate() < BIRTHDAY.getDate())) {
-      age--;
-    }
-    return age;
-  }, []);
-
-  const handleUpdatePlanInfo = async (id: string, updates: Partial<Insurance>) => {
-    try {
-      const ins = insurances.find(i => i.id === id);
-      if (ins) {
-        let finalUpdates = { ...updates };
-        const current = { ...ins, ...updates };
-
-        const isXHR = normalizeName(current.name).includes('xhr') || normalizeName(current.name).includes('醫療費用');
-        const isPlanStyle = isPlanBased(current);
-
-        if (isXHR) {
-          // XHR Custom Precise Calculation
-          const ageToUse = Number(current.planAge || currentAge || 37);
-          const gender = String(current.planGender || '男性');
-          const coverage = String(current.planCoverage || '計畫五');
-          
-          let bracketIdx = 0;
-          if (ageToUse <= 4) bracketIdx = 0;
-          else if (ageToUse <= 9) bracketIdx = 1;
-          else if (ageToUse <= 14) bracketIdx = 2;
-          else if (ageToUse <= 19) bracketIdx = 3;
-          else if (ageToUse <= 24) bracketIdx = 4;
-          else if (ageToUse <= 29) bracketIdx = 5;
-          else if (ageToUse <= 34) bracketIdx = 6;
-          else if (ageToUse <= 39) bracketIdx = 7;
-          else if (ageToUse <= 44) bracketIdx = 8;
-          else if (ageToUse <= 49) bracketIdx = 9;
-          else if (ageToUse <= 54) bracketIdx = 10;
-          else if (ageToUse <= 59) bracketIdx = 11;
-          else if (ageToUse <= 64) bracketIdx = 12;
-          else if (ageToUse <= 69) bracketIdx = 13;
-          else if (ageToUse <= 74) bracketIdx = 14;
-          else bracketIdx = 15;
-
-          let planIdx = 4; // default to Plan 5 (計畫五)
-          const matchPlan = coverage.match(/([一二三四五六]|\d+)/);
-          if (matchPlan) {
-            const numMap: Record<string, number> = { '一':1, '二':2, '三':3, '四':4, '五':5, '六':6 };
-            const mVal = numMap[matchPlan[1]] || parseInt(matchPlan[1]) || 1;
-            planIdx = Math.max(0, Math.min(5, mVal - 1));
-          }
-
-          const isFemale = gender.includes('女');
-          const ratesTable = isFemale ? XHR_FEMALE_RATES : XHR_MALE_RATES;
-          const rateBlock = ratesTable[bracketIdx] || ratesTable[7];
-          const exactPremium = rateBlock[planIdx];
-
-          finalUpdates.firstYearPremium = exactPremium;
-          finalUpdates.planCalculatedPremium = `${exactPremium.toLocaleString()} 元`;
-
-          // Predict level premium trend
-          const trend = [];
-          for (let i = 0; i < 55; i++) {
-            const tempAge = ageToUse + i;
-            if (tempAge > 85) break;
-            let tempBracket = 0;
-            if (tempAge <= 4) tempBracket = 0;
-            else if (tempAge <= 9) tempBracket = 1;
-            else if (tempAge <= 14) tempBracket = 2;
-            else if (tempAge <= 19) tempBracket = 3;
-            else if (tempAge <= 24) tempBracket = 4;
-            else if (tempAge <= 29) tempBracket = 5;
-            else if (tempAge <= 34) tempBracket = 6;
-            else if (tempAge <= 39) tempBracket = 7;
-            else if (tempAge <= 44) tempBracket = 8;
-            else if (tempAge <= 49) tempBracket = 9;
-            else if (tempAge <= 54) tempBracket = 10;
-            else if (tempAge <= 59) tempBracket = 11;
-            else if (tempAge <= 64) tempBracket = 12;
-            else if (tempAge <= 69) tempBracket = 13;
-            else if (tempAge <= 74) tempBracket = 14;
-            else tempBracket = 15;
-
-            const tempRateBlock = ratesTable[tempBracket] || ratesTable[7];
-            trend.push({ age: tempAge, premium: tempRateBlock[planIdx] });
-          }
-          finalUpdates.premiumTrendJSON = JSON.stringify(trend);
-
-          const planKey = ["計畫一", "計畫二", "計畫三", "計畫四", "計畫五", "計畫六"][planIdx];
-          const benefits = XHR_BENEFITS[planKey] || XHR_BENEFITS["計畫五"];
-
-          const calculatedTemplate = [
-            {
-              category: `每日病房費用保險金 (以${planKey}為準)`,
-              items: [
-                {
-                  name: "每日病房費用限額",
-                  amount: `${benefits.ward.toLocaleString()} 元`,
-                  note: "入住加護或燒燙傷病房限額提高為原限額之三倍"
-                },
-                {
-                  name: "加護病房/燒燙傷病房限額",
-                  amount: `${(benefits.ward * 3).toLocaleString()} 元`,
-                  note: "加護病房及燒燙傷病房每日病房費用保險金限額提高為原限額之三倍"
-                }
-              ]
-            },
-            {
-              category: `醫療與手術費用保險金 (以${planKey}為準)`,
-              items: [
-                {
-                  name: "住院醫療費用保險金限額 (雜費)",
-                  amount: `${benefits.medical.toLocaleString()} 元`,
-                  note: "住院31-60天增為2倍，61-90天增為3倍，91-180天增為4倍，181-365天增為5倍"
-                },
-                {
-                  name: "每次手術費用保險金限額",
-                  amount: `${benefits.surgery.toLocaleString()} 元`,
-                  note: "每次手術最高給付金額 = 每次手術費用保險金限額 乘以 手術名稱百分率"
-                },
-                {
-                  name: "每日保險日額 (日額選擇權)",
-                  amount: `${benefits.dailySelect.toLocaleString()} 元`,
-                  note: "被保險人得選擇申請每日費用或申請日額保險金"
-                },
-                {
-                  name: "意外傷害輔助器裝設限額",
-                  amount: `${benefits.accDevice.toLocaleString()} 元`,
-                  note: "義齒、義肢、義眼、眼鏡、助聽器。限遭受意外事故，裝設以一次為限"
-                }
-              ]
-            }
-          ];
-
-          finalUpdates.planCalculatedCoverage = JSON.stringify(calculatedTemplate);
-        } else if (current.rateTableJSON && (current.planAge || currentAge) && current.planGender && current.planCoverage) {
-          try {
-            const rateTable = JSON.parse(current.rateTableJSON);
-            const rateEntry: any = rateTable.find((r: any) => {
-               const rGender = String(r.gender || '').trim().replace('性', '');
-               const currGender = String(current.planGender || '').trim().replace('性', '');
-               const isGenderMatch = !rGender || rGender === currGender || rGender.includes('不分') || currGender.includes('不分');
-               
-               const rTermStr = String(r.term || '').trim();
-               const isPlanInTerm = rTermStr.includes('計畫') || rTermStr.includes('計劃');
-               const currCovStr = String(current.planCoverage || '').trim();
-               
-               let isTermMatch = false;
-               if (isPlanInTerm) {
-                  isTermMatch = rTermStr.replace('計畫', '計劃') === currCovStr.replace('計畫', '計劃');
-               } else {
-                  const rTermMatch = rTermStr.match(/\d+/);
-                  const rTermNum = rTermMatch ? rTermMatch[0] : null;
-                  const currTermMatch = String(current.planTerm || '').match(/\d+/);
-                  const currTermNum = currTermMatch ? currTermMatch[0] : null;
-                  
-                  if (!rTermNum) {
-                     isTermMatch = true; // Rate table doesn't specify a numeric term, applies universally
-                  } else {
-                     isTermMatch = rTermNum === currTermNum;
-                     if (!currTermNum) isTermMatch = true; // Fallback if user hasn't selected a term
-                  }
-               }
-               
-               // Support flat format (age in root) or compact format (age inside rates map/array)
-               let hasAgeMatch = false;
-               const planAgeNum = Number(current.planAge || currentAge);
-               if (r.rates && !Array.isArray(r.rates)) {
-                  const keys = Object.keys(r.rates);
-                  if (keys.length > 0) {
-                     let minDiff = 999;
-                     for (const k of keys) {
-                        let diff = 999;
-                        if (k.includes('-')) {
-                           const [minAge, maxAge] = k.split('-').map(Number);
-                           if (planAgeNum >= minAge && planAgeNum <= maxAge) {
-                              diff = 0;
-                           } else {
-                              diff = Math.min(Math.abs(planAgeNum - minAge), Math.abs(planAgeNum - maxAge));
-                           }
-                        } else {
-                           diff = Math.abs(Number(k) - planAgeNum);
-                        }
-                        if (diff < minDiff) minDiff = diff;
-                     }
-                     hasAgeMatch = minDiff <= 10; // Allow finding closest within 10 years if AI skipped
-                  }
-               } else if (r.rates && Array.isArray(r.rates)) {
-                  if (r.rates.length > 0) {
-                     const minDiff = Math.min(...r.rates.map((rt:any) => Math.abs(Number(rt.age) - Number(current.planAge || currentAge))));
-                     hasAgeMatch = minDiff <= 10;
-                  }
-               } else {
-                  hasAgeMatch = Math.abs(Number(r.age) - Number(current.planAge || currentAge)) <= 10;
-               }
-               
-               return isGenderMatch && isTermMatch && hasAgeMatch;
-            });
-            console.log("rateTableJSON:", current.rateTableJSON);
-            console.log("Found rateEntry:", rateEntry, "for age", current.planAge || currentAge);
-            
-            if (rateEntry) {
-              // Extract rate from either compact 'rates' map or flat fields
-              let rawRate: string | number = 0;
-              const planAgeNum = Number(current.planAge || currentAge);
-              if (rateEntry.rates && !Array.isArray(rateEntry.rates)) {
-                const keys = Object.keys(rateEntry.rates);
-                if (keys.length > 0) {
-                  let closestKey = keys.reduce((a, b) => {
-                     let diffA = 999, diffB = 999;
-                     if (a.includes('-')) {
-                        const [minA, maxA] = a.split('-').map(Number);
-                        diffA = (planAgeNum >= minA && planAgeNum <= maxA) ? 0 : Math.min(Math.abs(planAgeNum - minA), Math.abs(planAgeNum - maxA));
-                     } else {
-                        diffA = Math.abs(Number(a) - planAgeNum);
-                     }
-                     if (b.includes('-')) {
-                        const [minB, maxB] = b.split('-').map(Number);
-                        diffB = (planAgeNum >= minB && planAgeNum <= maxB) ? 0 : Math.min(Math.abs(planAgeNum - minB), Math.abs(planAgeNum - maxB));
-                     } else {
-                        diffB = Math.abs(Number(b) - planAgeNum);
-                     }
-                     return diffB < diffA ? b : a;
-                  });
-                  if (closestKey) rawRate = rateEntry.rates[closestKey];
-                }
-              } else if (rateEntry.rates && Array.isArray(rateEntry.rates)) {
-                if (rateEntry.rates.length > 0) {
-                  const ageObj = rateEntry.rates.reduce((a:any, b:any) => Math.abs(Number(b.age) - Number(current.planAge || currentAge)) < Math.abs(Number(a.age) - Number(current.planAge || currentAge)) ? b : a, rateEntry.rates[0]);
-                  if (ageObj) rawRate = ageObj.rate || ageObj.premium || ageObj.amount || ageObj.price;
-                }
-              } else {
-                rawRate = rateEntry.rate || rateEntry.premium || rateEntry.amount || rateEntry.price || 0;
-              }
-              // Handle string with commas e.g. "1,234"
-              if (typeof rawRate === 'string') rawRate = rawRate.replace(/,/g, '').trim();
-              const rate = Number(rawRate);
-              let covValue = 0;
-              const covStr = String(current.planCoverage).replace(/,/g, '').trim();
-              if (covStr.includes('計畫') || covStr.includes('計畫別') || covStr.includes('計劃')) {
-                 covValue = 1; // Basic plan logic, standard rates don't scale by default if it's plan-based
-                 // Try to see if rate scales by plan number
-                 const match = covStr.match(/([一二三四五六七八九十]|\d+)/);
-                 if (match) {
-                   const numMap: Record<string, number> = { '一':1, '二':2, '三':3, '四':4, '五':5, '六':6, '七':7, '八':8, '九':9, '十':10 };
-                   covValue = numMap[match[1]] || parseInt(match[1]) || 1;
-                 }
-              } else if (covStr.includes('萬')) {
-                 covValue = parseFloat(covStr) * 10000;
-              } else {
-                 covValue = parseFloat(covStr) || 0;
-              }
-
-              let premium = 0;
-              const unit = current.rateUnit || '每千元';
-              if (covStr.includes('計畫') || covStr.includes('計畫別') || covStr.includes('計劃')) {
-                 // For plan-based policies, the rate table is usually per plan
-                 const isRateAlreadyPerPlan = String(rateEntry.term || '').includes('計畫') || String(rateEntry.term || '').includes('計劃');
-                 premium = isRateAlreadyPerPlan ? Math.round(rate) : Math.round(covValue * rate);
-              } else if (unit.includes('每千元') || unit.includes('千元')) {
-                 premium = Math.round((covValue / 1000) * rate);
-              } else if (unit.includes('每萬元') || unit.includes('萬元') || unit.includes('每萬')) {
-                 premium = Math.round((covValue / 10000) * rate);
-              } else {
-                 premium = Math.round(covValue * rate);
-              }
-
-              if (!isNaN(premium) && premium > 0) {
-                 finalUpdates.firstYearPremium = premium;
-                 finalUpdates.planCalculatedPremium = `${premium.toLocaleString()} 元`;
-                 
-                 // Predict level premium trend based on term
-                 const termStr = String(current.planTerm || '');
-                 const termMatch = termStr.match(/(\d+)/);
-                 const terms = termMatch ? parseInt(termMatch[1]) : 1;
-                 if (terms > 0) {
-                    const trend = [];
-                    if (terms <= 1 && rateEntry.rates && !Array.isArray(rateEntry.rates)) {
-                      // Natural premium over 55 years
-                      for(let i=0; i<55; i++) {
-                        const tempAge = Number(current.planAge || currentAge) + i;
-                        if (tempAge > 85) break; // Most 1YR end at ~80-85
-                        let keys = Object.keys(rateEntry.rates);
-                        if (keys.length > 0) {
-                          let closestKey = keys.reduce((a, b) => {
-                             let diffA = 999, diffB = 999;
-                             if (a.includes('-')) {
-                                const [minA, maxA] = a.split('-').map(Number);
-                                diffA = (tempAge >= minA && tempAge <= maxA) ? 0 : Math.min(Math.abs(tempAge - minA), Math.abs(tempAge - maxA));
-                             } else {
-                                diffA = Math.abs(Number(a) - tempAge);
-                             }
-                             if (b.includes('-')) {
-                                const [minB, maxB] = b.split('-').map(Number);
-                                diffB = (tempAge >= minB && tempAge <= maxB) ? 0 : Math.min(Math.abs(tempAge - minB), Math.abs(tempAge - maxB));
-                             } else {
-                                diffB = Math.abs(Number(b) - tempAge);
-                             }
-                             return diffB < diffA ? b : a;
-                          });
-                          let rawRate = rateEntry.rates[closestKey];
-                          if (typeof rawRate === 'string') rawRate = rawRate.replace(/,/g, '');
-                          const currRate = Number(rawRate);
-                          let tempPrem = 0;
-                          if (covStr.includes('計畫') || covStr.includes('計畫別') || covStr.includes('計劃')) {
-                             const isRateAlreadyPerPlan = String(rateEntry.term || '').includes('計畫') || String(rateEntry.term || '').includes('計劃');
-                             tempPrem = isRateAlreadyPerPlan ? Math.round(currRate) : Math.round(covValue * currRate);
-                          } else if (unit.includes('每千元') || unit.includes('千元')) {
-                             tempPrem = Math.round((covValue / 1000) * currRate);
-                          } else if (unit.includes('每萬元') || unit.includes('萬元') || unit.includes('每萬')) {
-                             tempPrem = Math.round((covValue / 10000) * currRate);
-                          } else {
-                             tempPrem = Math.round(covValue * currRate);
-                          }
-                          trend.push({ age: tempAge, premium: tempPrem });
-                        }
-                      }
-                    } else {
-                      // Level premium
-                      for(let i=0; i<terms; i++) {
-                         trend.push({ age: Number(current.planAge || currentAge) + i, premium: premium });
-                      }
-                    }
-                    finalUpdates.premiumTrendJSON = JSON.stringify(trend);
-                 }
-              }
-            } else {
-              finalUpdates.firstYearPremium = 0;
-              if (!current.rateTableJSON || current.rateTableJSON === "[]" || current.rateTableJSON.length <= 10) {
-                 finalUpdates.planCalculatedPremium = '欠缺費率表(請重新分析)';
-              } else {
-                 finalUpdates.planCalculatedPremium = '無對應費率(查無當年齡年期)';
-              }
-              finalUpdates.premiumTrendJSON = "[]";
-            }
-          } catch(err) {
-            console.warn('Failed local premium calculation:', err);
-          }
-        }
-        
-        // Local coverage table calculation
-        if (!isXHR && current.coverageTemplateJSON && current.planCoverage) {
-          try {
-            const template = JSON.parse(current.coverageTemplateJSON);
-            const baseUnit = current.coverageBaseUnit || 1;
-            
-            let userCovValue = 1;
-            const covStr = String(current.planCoverage).replace(/,/g, '');
-            if (covStr.includes('計畫') || covStr.includes('計劃')) {
-               const match = covStr.match(/([一二三四五六七八九十]|\d+)/);
-               if (match) {
-                 const numMap: Record<string, number> = { '一':1, '二':2, '三':3, '四':4, '五':5, '六':6, '七':7, '八':8, '九':9, '十':10 };
-                 userCovValue = numMap[match[1]] || parseInt(match[1]) || 1;
-               }
-            } else if (covStr.includes('萬')) {
-               userCovValue = parseFloat(covStr) * 10000;
-            } else {
-               userCovValue = parseFloat(covStr) || 1;
-            }
-
-            const ratio = userCovValue / baseUnit;
-
-            const calculatedTemplate = template.map((cat: any) => ({
-               category: cat.category,
-               items: cat.items.map((item: any) => {
-                  let finalAmount = item.amount;
-                  if (item.scalable) {
-                    finalAmount = Math.round(item.amount * ratio);
-                  }
-                  return {
-                     name: item.name,
-                     amount: `${finalAmount.toLocaleString()} 元`,
-                     note: item.note
-                  };
-               })
-            }));
-
-            finalUpdates.planCalculatedCoverage = JSON.stringify(calculatedTemplate);
-          } catch (err) {
-            console.warn('Failed local coverage calculation:', err);
-          }
-        }
-
-        await updateDoc(doc(db, 'insurances', id), finalUpdates);
-      }
-    } catch (e) {
-      console.error(e);
-      alert('更新方案設定失敗');
-    }
-  };
-
-  const handleGenerateCoverageTable = async (insId: string) => {
-    setIsGeneratingTable(true);
-    try {
-      const ins = insurances.find(i => i.id === insId);
-      if (!ins) throw new Error("找不到保險資料");
-
-      if (ins.rateTableJSON || ins.coverageTemplateJSON) {
-        // Fast-path for DB-driven calculations
-        await handleUpdatePlanInfo(insId, {});
-        alert('專案試算完成 (精準計算模式)');
-        setIsGeneratingTable(false);
-        return;
-      }
-
-      const prompt = `你是一個專業的保險理賠試算工程師。
-使用以下 ${ins.provider} ${ins.name} 的保險條款數據與費率表(若有)：
-${ins.analysisRaw || ins.coverageSummary}
-
-使用者目前的方案設定如下：
-- 起保年齡(投保時歲數)：${ins.planAge || currentAge || '未知'} 歲
-- 性別：${ins.planGender || '未知'}
-- 年期：${ins.planTerm || '未知'}
-- 保額/單位/計畫別：${ins.planCoverage || '未知'}
-
-請嚴格根據以上資訊，試算出此特定方案的首年保費、保費走勢以及各項理賠額度表，並回傳一份 JSON。
-
-【極度重要的保費計算邏輯】：
-1. 若數據中包含費率表，請依使用者的「起保年齡」、「性別」、「年期」找到第一年的費率。
-2. 注意費率表的【單位】：
-   如果是「元 / 每千元保險金額」（代表保額每1,000元，保費是該費率）：
-   計算公式 = (保額數字 / 1000) * 費率。例如：保額1萬，就是 10 * 費率。保額20萬，就是 200 * 費率。
-   如果是「元 / 萬元保險金額」：計算公式 = (保額數字 / 10000) * 費率。
-3. 請產生「保費走勢陣列 (premiumTrend)」：從「起保年齡」開始，直到該「繳費年期」結束。例如：25年期，則產生 起保年齡 到 起保年齡+24歲 這 25 年間每年的保費。如果這是一年期附約且自然費率，請根據費率表計算每年遞增的保費；如果是平準費率（固定費率），代表每年保費都一樣。如果完全無法推算走勢，至少填入首年保費。
-
-格式必須剛好是：
-{
-  "firstYearPremium": 0,
-  "premium": "0 元",
-  "premiumTrend": [
-    { "age": 32, "premium": 830 },
-    { "age": 33, "premium": 830 }
-  ],
-  "coverageTable": [
-    {
-      "category": "住院 / 每次",
-      "items": [
-        { "name": "住院雜費", "amount": "120,000 元" },
-        { "name": "住院手續費", "amount": "1,000 元", "note": "備註文字" }
-      ]
-    }
-  ]
-}
-
-請只回傳 JSON，不要有任何其他文字。只接受剛好 JSON 開頭跟結尾。`;
-
-      const res = await genericAiCall({
-        model: 'gemini-3.8-flash',
-        prompt,
-        responseMimeType: 'application/json'
-      });
-      const parsed: any = typeof res === 'object' && res !== null ? (res.data || res) : JSON.parse(res || '{}');
-      await updateDoc(doc(db, 'insurances', insId), {
-        firstYearPremium: parsed.firstYearPremium || 0,
-        premiumTrendJSON: JSON.stringify(parsed.premiumTrend || []),
-        planCalculatedPremium: parsed.premium || "無資訊",
-        planCalculatedCoverage: JSON.stringify(parsed.coverageTable || [])
-      });
-      alert('試算理賠額度表完成');
-    } catch (e: any) {
-      console.error(e);
-      alert('試算失敗，請確認該保險已有契約分析資料且 API 正常');
-    } finally {
-      setIsGeneratingTable(false);
-    }
-  };
-
-  const handleContractAnalysis = async () => {
-    if (aiFileDatas.length === 0 || !selectedInsuranceId) {
-      alert('請先選擇要分析的保險產品並上傳契約文件 (圖片或 PDF)');
-      return;
-    }
-    setIsAIProcessing(true);
-    try {
-      const targetIns = insurances.find(i => i.id === selectedInsuranceId);
-      const prompt = `你是一個專業的保險契約分析師。請分析這份「${targetIns?.provider} ${targetIns?.name}」的保險契約文件。
-1. 請總結該保險的核心保障項目（例如：住院日額、特定手術、意外失能等）。
-2. 請提取關鍵理賠額度，並以「最低基準單位」（例如 1萬保額 或 計畫一）為基礎，提取所有理賠項目與基準理賠金額放入 coverageTemplate 陣列 (金額必須為純數字 amount，不要帶單位字串)。若該項目會隨保額等倍數增加，請設 scalable: true；若為固定額度，則設 scalable: false。
-3. 判斷並提供 coverageBaseUnit，代表上述的 coverageTemplate 是基於多大的保額數字建構的（例如以1萬為單位請填 10000）。若是計畫型(如計畫一為基準)，請填 1。
-4. 判斷文件中是否有「計畫別」或「保障類別」（例如：["1萬", "2萬"] 或 ["計畫一", "計畫二"]），請以字串陣列回傳至 planOptions 欄位。
-5. 【重要】文件內如果包含「總保費費率表」（例如：各年齡/性別的每千元保額保費），請務必將其整理成結構化的 JSON 陣列 (rateTable)。為避免字數過長，請使用以下精簡結構，將相同性別與年期的費率合併入 rates 物件 (key=年齡, value=費率數字)：
-[{"gender": "男", "term": "30年期", "rates": {"0":139, "1":141, "32":199}}]
-【極度重要】絕對不要省略任何一個年齡！請確實把表格中每一個年齡的數字都寫出來，如果沒寫出來後續系統將無法試算保費！如果您遇到 Token 限制也可以分段或至少將主要年齡層（例如 0, 5, 10, 15, ..., 65）完整寫出。同時附上費率單位 (rateUnit，如"每千元"或"每萬元")。
-6. 將條款細節與免責條款放入 rawAnalysis 以供查考。
-
-請回傳剛好一份 JSON 格式：
-{
-  "summary": "Markdown 格式的保障總結",
-  "rawAnalysis": "詳細的條款與保障內容",
-  "planOptions": ["10年期", "20年期"] 或 ["計畫一", "計畫二"] 或 ["1萬", "2萬"],
-  "coverageBaseUnit": 10000,
-  "coverageTemplate": [
-    {
-      "category": "醫療保障",
-      "items": [
-        { "name": "住院日額(最高)", "amount": 1000, "scalable": true, "note": "最高90天" },
-        { "name": "救護車費用", "amount": 2000, "scalable": false, "note": "定額給付" }
-      ]
-    }
-  ],
-  "rateTable": [
-    { "gender": "男性", "term": "30年期", "rates": { "32": 139, "33": 142 } }
-  ],
-  "rateUnit": "每千元"
-}`;
-
-      const fileParts = aiFileDatas.map(file => ({
-        inlineData: { mimeType: file.type, data: file.url.split(',')[1] }
-      }));
-
-      const result = await genericAiCall({
-        contents: [{ 
-          role: 'user', 
-          parts: [
-            ...fileParts,
-            { text: prompt }
-          ] 
-        }],
-        model: "gemini-3.8-flash",
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            summary: { type: Type.STRING },
-            rawAnalysis: { type: Type.STRING },
-            planOptions: { type: Type.ARRAY, items: { type: Type.STRING } },
-            coverageBaseUnit: { type: Type.NUMBER },
-            coverageTemplate: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  category: { type: Type.STRING },
-                  items: {
-                    type: Type.ARRAY,
-                    items: {
-                      type: Type.OBJECT,
-                      properties: {
-                        name: { type: Type.STRING },
-                        amount: { type: Type.NUMBER },
-                        scalable: { type: Type.BOOLEAN },
-                        note: { type: Type.STRING }
-                      }
-                    }
-                  }
-                }
-              }
-            },
-            rateTable: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  gender: { type: Type.STRING },
-                  term: { type: Type.STRING },
-                  age: { type: Type.NUMBER },
-                  rate: { type: Type.NUMBER }
-                }
-              }
-            },
-            rateUnit: { type: Type.STRING }
-          },
-          required: ["summary", "rawAnalysis"]
-        }
-      });
-
-      if (result.summary) {
-        let updateData: any = {
-          coverageSummary: result.summary,
-          analysisRaw: result.rawAnalysis,
-          planOptions: result.planOptions || []
-        };
-        if (result.rateTable && result.rateTable.length > 0) {
-           updateData.rateTableJSON = JSON.stringify(result.rateTable);
-           updateData.rateUnit = result.rateUnit || '每千元';
-        }
-        if (result.coverageTemplate && result.coverageTemplate.length > 0) {
-           updateData.coverageTemplateJSON = JSON.stringify(result.coverageTemplate);
-           updateData.coverageBaseUnit = result.coverageBaseUnit || 1;
-        }
-
-        await updateDoc(doc(db, 'insurances', selectedInsuranceId), updateData);
-        alert('保險契約分析完成！');
-      }
-      setIsAIModalOpen(false);
-      setAiFileDatas([]);
-    } catch (error: any) {
-      console.error('AI Error:', error);
-      alert(`保險契約分析失敗: ${error?.message || '未知錯誤'}`);
-    } finally {
-      setIsAIProcessing(false);
-    }
-  };
-
-  const handleNewInsuranceAIProcess = async () => {
-    if (aiFileDatas.length === 0) {
-      alert('請上傳保險契約文件或截圖 (圖片或 PDF)');
-      return;
-    }
-    setIsAIProcessing(true);
-    try {
-      const prompt = `你是一個專業的保險文件數據擷取工程師。
-請分析使用者上傳的保險契約或建議書（圖片或 PDF），並盡可能提取以下資訊。
-如果某些內容無法從圖中得知，請填空字元或空陣列。
-
-請提取：
-1. provider (字串，保險公司名稱，例如：全球人壽、遠雄人壽)
-2. name (字串，保險商品名稱，例如：醫卡罩重大傷病定期健康保險)
-3. type (字串，險種分類，只需根據內容判定是哪一類，例如：醫療險、重大傷病、癌症險、意外險、壽險、失能險)
-4. summary (字串，Markdown 格式的保障總結)
-5. rawAnalysis (字串，詳細的各項理賠額度數據)
-6. planOptions (字串陣列，例如 ["計畫一", "計畫二", "計畫三"]，如果沒有選項則回傳空陣列)
-
-回傳格式必須剛好是可解析的 JSON 格式：
-{
-  "provider": "保險公司名稱",
-  "name": "保險名稱",
-  "type": "險種",
-  "summary": "...",
-  "rawAnalysis": "...",
-  "planOptions": []
-}
-
-請只回傳 JSON，不要有其他說明文字。`;
-
-      const fileParts = aiFileDatas.map(file => ({
-        inlineData: { mimeType: file.type, data: file.url.split(',')[1] }
-      }));
-
-      const result = await genericAiCall({
-        contents: [{ 
-          role: 'user', 
-          parts: [
-            ...fileParts,
-            { text: prompt }
-          ] 
-        }],
-        model: "gemini-3.8-flash",
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            provider: { type: Type.STRING },
-            name: { type: Type.STRING },
-            type: { type: Type.STRING },
-            summary: { type: Type.STRING },
-            rawAnalysis: { type: Type.STRING },
-            planOptions: { type: Type.ARRAY, items: { type: Type.STRING } }
-          },
-          required: ["provider", "name", "type"]
-        }
-      });
-
-      setNewInsurance({
-        ...newInsurance,
-        provider: result.provider || newInsurance.provider || '',
-        name: result.name || newInsurance.name || '',
-        type: result.type || newInsurance.type || '',
-        coverageSummary: result.summary || '',
-        analysisRaw: result.rawAnalysis || '',
-        planOptions: result.planOptions || []
-      });
-      
-      alert('自動帶入保險資料完成！請確認資料並填寫未完成項目。');
-      setIsAIModalOpen(false);
-      setAiFileDatas([]);
-    } catch (error: any) {
-      console.error('AI Error:', error);
-      alert(`保險契約辨識失敗: ${error?.message || '未知錯誤'}`);
-    } finally {
-      setIsAIProcessing(false);
-    }
-  };
-
-  const handleDeleteInsurance = async (insId: string, name: string, e?: React.MouseEvent) => {
+  const handleDeleteInsurance = (insId: string, name: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
-    if (window.confirm(`確定要刪除保險「${name}」嗎？這個操作無法復原。`)) {
-      try {
-        await deleteDoc(doc(db, 'insurances', insId));
-        if (selectedInsuranceId === insId) {
-          setSelectedInsuranceId(null);
-          setViewMode('overview');
-        }
-      } catch (err) {
-        console.error(err);
-        alert('刪除失敗');
-      }
-    }
-  };
-
-  const handleClearInsuranceAnalysis = async (insId: string) => {
-    // Sequential confirmation for iFrame safety
-    if (confirmClearId !== insId) {
-      setConfirmClearId(insId);
-      setTimeout(() => setConfirmClearId(null), 3000); // Reset after 3s
-      return;
-    }
-
-    setIsClearing(true);
-    setConfirmClearId(null);
-    try {
-      await updateDoc(doc(db, 'insurances', insId), {
-        coverageSummary: deleteField(),
-        analysisRaw: deleteField(),
-        planOptions: deleteField(),
-        planCalculatedPremium: deleteField(),
-        planCalculatedCoverage: deleteField(),
-        planAge: deleteField(),
-        planGender: deleteField(),
-        planTerm: deleteField(),
-        planCoverage: deleteField()
-      });
-      console.log('Analysis cleared for:', insId);
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setIsClearing(false);
-    }
-  };
-
-  const handleChat = async () => {
-    if (!chatMessage || !selectedInsuranceId) return;
-    const targetIns = insurances.find(i => i.id === selectedInsuranceId);
-    if (!targetIns?.coverageSummary) {
-      alert('請先進行 AI 契約分析，才能詢問理賠項目。');
-      return;
-    }
-
-    const newHistory = [...chatHistory, { role: 'user' as const, content: chatMessage }];
-    setChatHistory(newHistory);
-    setChatMessage('');
-    setIsChatting(true);
-
-    try {
-      const prompt = `你是精通保險理賠的助手。根據以下保險契約分析結果與使用者的專屬方案設定，回答使用者的問題。
-保險產品：${targetIns.provider} ${targetIns.name}
-
-【此使用者的專屬方案設定】
-- 起保年齡：${targetIns.planAge || currentAge || '未知'} 歲
-- 性別：${targetIns.planGender || '未知'}
-- 年期：${targetIns.planTerm || '未知'}
-- 保額/單位/計畫別：${targetIns.planCoverage || '未知'}
-- 首年保費：${targetIns.firstYearPremium || '未知'} 元
-
-【契約摘要】：
-${targetIns.coverageSummary}
-
-【詳細數據與費率表】：
-${targetIns.analysisRaw}
-
-使用者問題：${chatMessage}
-請以專業、親切且易懂的方式回答，並明確指出理賠條件（如果已知）。如果資訊不足，請禮貌說明。
-若使用者問到保費，請務必先參考他的專屬方案設定與詳細費率表來回答，如果單位是「每千元」別忘了要做數學換算 (保額除以1000乘上費率)。
-【重要排版要求】：
-1. 務必使用 Markdown 格式（標題、清單、粗體）。
-2. 每段文字不要太長，請**適當分段落**，段落與段落之間要空行。
-3. 關鍵數字或重點請使用粗體標示或條列式整理，讓人一眼就能看懂。`;
-
-      const result = await genericAiCall({
-        prompt,
-        model: "gemini-3.8-flash"
-      });
-      const answer = result.text || '分析失敗';
-
-      setChatHistory([...newHistory, { role: 'assistant', content: answer || '分析失敗' }]);
-    } catch (error) {
-      console.error('Chat Error:', error);
-      alert('諮詢失敗');
-    } finally {
-      setIsChatting(false);
-    }
+    setDeleteTarget({ type: 'insurances', id: insId, name });
   };
 
   useEffect(() => {
     const targetUids = getAppTargetUids(user);
     const unsubIns = onSnapshot(collection(db, 'insurances'), (snapshot) => {
       const data = snapshot.docs
-        .map(doc => ({ ...doc.data(), id: doc.id } as Insurance))
+        .map(docSnap => ({ ...docSnap.data(), id: docSnap.id } as Insurance))
         .filter(r => user?.email === 'guest@example.com' || !r.uid || targetUids.includes(r.uid))
-        .sort((a,b) => (a.order ?? 0) - (b.order ?? 0));
+        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
       setInsurances(data);
     }, (error) => {
       handleFirestoreError(error, OperationType.LIST, 'insurances');
     });
 
-    const unsubPre = onSnapshot(collection(db, 'insurancePremiums'), (snapshot) => {
-      const data = snapshot.docs
-        .map(doc => ({ ...doc.data(), id: doc.id } as InsurancePremium))
-        .filter(r => user?.email === 'guest@example.com' || !r.uid || targetUids.includes(r.uid));
-      setPremiums(data);
-    }, (error) => {
-      handleFirestoreError(error, OperationType.LIST, 'insurancePremiums');
-    });
-
     const unsubProfiles = onSnapshot(collection(db, 'insuranceProfiles'), (snapshot) => {
       const data = snapshot.docs
-        .map(doc => ({ ...doc.data(), id: doc.id } as InsuranceProfile))
+        .map(docSnap => ({ ...docSnap.data(), id: docSnap.id } as InsuranceProfile))
         .filter(r => user?.email === 'guest@example.com' || !r.uid || targetUids.includes(r.uid))
-        .sort((a,b) => (a.order ?? 0) - (b.order ?? 0));
+        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
       if (data.length > 0) {
         const combined = [...data];
         DEFAULT_INSURANCE_PROFILES.forEach(def => {
@@ -7807,7 +6655,7 @@ ${targetIns.analysisRaw}
       console.warn('insuranceProfiles listener error:', error);
     });
 
-    return () => { unsubIns(); unsubPre(); unsubProfiles(); };
+    return () => { unsubIns(); unsubProfiles(); };
   }, [user.uid]);
 
   const handleUpdateProfile = async (updates: Partial<InsuranceProfile>) => {
@@ -7828,6 +6676,7 @@ ${targetIns.analysisRaw}
       setProfiles(prev => prev.map(p => p.id === activeProfileId ? { ...p, ...updates } : p));
     } catch (e) {
       console.error('Failed to update profile:', e);
+      showToast('更新對象設定失敗');
     }
   };
 
@@ -7841,8 +6690,10 @@ ${targetIns.analysisRaw}
       const created = { ...newP, id: docRef.id, uid: user.uid } as InsuranceProfile;
       setProfiles(prev => [...prev, created]);
       setActiveProfileId(docRef.id);
+      showToast(`已新增規劃對象「${created.name}」`);
     } catch (e) {
       console.error('Failed to add profile:', e);
+      showToast('新增對象失敗');
     }
   };
 
@@ -7854,8 +6705,10 @@ ${targetIns.analysisRaw}
       setProfiles(prev => prev.filter(p => p.id !== id));
       const remaining = profiles.filter(p => p.id !== id);
       if (remaining.length > 0) setActiveProfileId(remaining[0].id);
+      showToast('已刪除規劃對象');
     } catch (e) {
       console.error('Failed to delete profile:', e);
+      showToast('刪除對象失敗');
     }
   };
 
@@ -7871,10 +6724,10 @@ ${targetIns.analysisRaw}
         });
       });
       await Promise.all(batchPromises);
-      alert(`已成功為「${activeProfile.name}」載入全球人壽 9 項推薦保險組合！`);
+      showToast(`已為「${activeProfile.name}」載入 9 項推薦保單組合`);
     } catch (e) {
       console.error(e);
-      alert('載入推薦方案失敗');
+      showToast('載入推薦方案失敗');
     }
   };
 
@@ -7887,6 +6740,7 @@ ${targetIns.analysisRaw}
         targetPerson: activeProfile.name,
         targetPersonId: activeProfile.id
       });
+      showToast(`已新增「${policyData.name || '保單項目'}」`);
     } catch (error) {
       handleFirestoreError(error, OperationType.CREATE, 'insurances');
     }
@@ -7900,220 +6754,73 @@ ${targetIns.analysisRaw}
     }
   };
 
-  const handleAdd = async () => {
-    try {
-      await addDoc(collection(db, 'insurances'), { 
-        ...newInsurance, 
-        uid: user.uid, 
-        order: insurances.length,
-        targetPerson: activeProfile.name,
-        targetPersonId: activeProfile.id
-      });
-      setIsAdding(false);
-      setNewInsurance({ name: '', provider: '', type: '' });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, 'insurances');
-    }
-  };
-
-  const handleAIProcess = async () => {
-    if (aiFileDatas.length === 0) return;
-    setIsAIProcessing(true);
-    try {
-      const prompt = `你是一個專業的保險精算數據分析師。請分析這份「保險費率對照表」文件 (圖片或 PDF)。
-這是一個結構化表格：橫列（Row）通常是「年齡」，縱欄（Column）則是不同的「保險產品」。
-請精確提取每個年齡對應到的各個保險產品金額。
-
-系統現有的保險清單：${insurances.map(i => `${i.provider}${i.name} (ID: ${i.id})`).join(', ')}
-
-請嚴格按照以下 JSON 格式回傳：
-{
-  "premiums": [
-    { "age": 數字, "insuranceId": "對應的保險ID", "premium": 數字 }
-  ],
-  "newInsurances": [
-    { "provider": "公司名", "name": "保險全名", "type": "險種" }
-  ]
-}
-注意：如果產品名稱在系統清單中找不到，請放入 newInsurances 以便新增。`;
-
-      const fileParts = aiFileDatas.map(file => ({
-        inlineData: { mimeType: file.type, data: file.url.split(',')[1] }
-      }));
-
-      const responseSchema = {
-        type: Type.OBJECT,
-        properties: {
-          premiums: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                age: { type: Type.NUMBER },
-                insuranceId: { type: Type.STRING },
-                premium: { type: Type.NUMBER }
-              },
-              required: ["age", "insuranceId", "premium"]
-            }
-          },
-          newInsurances: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                provider: { type: Type.STRING },
-                name: { type: Type.STRING },
-                type: { type: Type.STRING }
-              }
-            }
-          }
-        }
-      };
-
-      const result = await genericAiCall({
-        contents: [{
-          role: 'user',
-          parts: [
-            ...fileParts,
-            { text: prompt }
-          ]
-        }],
-        model: "gemini-3.8-flash",
-        responseSchema
-      });
-      
-      if (result.newInsurances && Array.isArray(result.newInsurances)) {
-        for (const ins of result.newInsurances) {
-          await addDoc(collection(db, 'insurances'), { ...ins, uid: user.uid, order: insurances.length });
-        }
-      }
-
-      if (result.premiums && Array.isArray(result.premiums)) {
-        for (const pre of result.premiums) {
-          const existing = premiums.find(p => p.insuranceId === pre.insuranceId && p.age === pre.age);
-          if (existing) {
-            await updateDoc(doc(db, 'insurancePremiums', existing.id), { premium: pre.premium });
-          } else if (pre.insuranceId && pre.age) {
-            await addDoc(collection(db, 'insurancePremiums'), { ...pre, uid: user.uid });
-          }
-        }
-      }
-
-      alert('AI 保費辨識匯入完成！');
-      setIsAIModalOpen(false);
-      setAiFileDatas([]);
-    } catch (error: any) {
-      console.error('AI Error:', error);
-      alert(`AI 辨識失敗: ${error?.message || '未知錯誤'}`);
-    } finally {
-      setIsAIProcessing(false);
-    }
-  };
-
-  const ages = useMemo(() => {
-    const list = Array.from(new Set(premiums.map(p => p.age))).sort((a,b) => a - b);
-    if (list.length === 0) return Array.from({length: 30}, (_, i) => i + 30);
-    return list;
-  }, [premiums]);
+  const selectedDetailInsurance = useMemo(() => {
+    return (selectedInsuranceId ? insurances.find(i => i.id === selectedInsuranceId) : null) || insurances[0];
+  }, [insurances, selectedInsuranceId]);
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+      {/* Unified Clean Top Bar */}
+      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 bg-indigo-100 rounded-xl flex items-center justify-center text-indigo-600">
-            <ShieldCheck size={24} />
+          <div className="w-10 h-10 bg-indigo-100 dark:bg-indigo-950/60 rounded-xl flex items-center justify-center text-indigo-600 dark:text-indigo-400 shrink-0">
+            <ShieldCheck size={22} />
           </div>
           <div>
-            <h2 className="text-3xl font-black text-slate-800 tracking-tight">保險管理</h2>
-            <p className="text-base text-slate-500 font-medium">
-              目前年齡: <span className="font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-lg">{currentAge} 歲</span> <span className="text-slate-300 mx-1">|</span> 1988/09/27
+            <h2 className="text-2xl sm:text-3xl font-black text-slate-800 dark:text-slate-100 tracking-tight">保險規劃管理</h2>
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 font-medium">
+              保單組合配置、自然費率精算與條款資料庫
             </p>
           </div>
         </div>
-        <div className="flex flex-wrap gap-3">
-          <div className="flex bg-slate-100 p-1.5 rounded-2xl overflow-x-auto custom-scrollbar">
-            <button 
-              onClick={() => setViewMode('planner')} 
-              className={`px-6 py-2 rounded-xl text-sm font-bold transition-all whitespace-nowrap ${viewMode === 'planner' ? 'bg-white shadow-md text-amber-600 font-black' : 'text-slate-500 hover:text-slate-700'}`}
+
+        <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto justify-between lg:justify-end no-print">
+          <div className="flex bg-slate-100 dark:bg-slate-800 p-1 rounded-2xl overflow-x-auto custom-scrollbar">
+            <button
+              type="button"
+              onClick={() => setViewMode('planner')}
+              className={`px-4 sm:px-5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap min-h-[38px] ${
+                viewMode === 'planner'
+                  ? 'bg-white dark:bg-slate-900 shadow-xs text-amber-600 dark:text-amber-400 font-black'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+              }`}
             >
-              保險試算
+              保單規劃
             </button>
-            <button 
-              onClick={() => setViewMode('overview')} 
-              className={`px-6 py-2 rounded-xl text-sm font-bold transition-all whitespace-nowrap ${viewMode === 'overview' ? 'bg-white shadow-md text-indigo-600' : 'text-slate-500 hover:text-slate-700'}`}
-            >
-              保障分析
-            </button>
-            <button 
-              onClick={() => setViewMode('combo')} 
-              className={`px-6 py-2 rounded-xl text-sm font-bold transition-all whitespace-nowrap ${viewMode === 'combo' ? 'bg-white shadow-md text-indigo-600' : 'text-slate-500 hover:text-slate-700'}`}
-            >
-              方案設定
-            </button>
-            <button 
-              onClick={() => setViewMode('detail')} 
-              className={`px-6 py-2 rounded-xl text-sm font-bold transition-all whitespace-nowrap ${viewMode === 'detail' ? 'bg-white shadow-md text-amber-600 font-black' : 'text-slate-500 hover:text-slate-700'}`}
+            <button
+              type="button"
+              onClick={() => setViewMode('detail')}
+              className={`px-4 sm:px-5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap min-h-[38px] ${
+                viewMode === 'detail'
+                  ? 'bg-white dark:bg-slate-900 shadow-xs text-amber-600 dark:text-amber-400 font-black'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+              }`}
             >
               條款與理賠試算
             </button>
-            <button 
-              onClick={() => setViewMode('table')} 
-              className={`px-6 py-2 rounded-xl text-sm font-bold transition-all whitespace-nowrap ${viewMode === 'table' ? 'bg-white shadow-md text-indigo-600' : 'text-slate-500 hover:text-slate-700'}`}
+            <button
+              type="button"
+              onClick={() => setViewMode('catalog')}
+              className={`px-4 sm:px-5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap min-h-[38px] ${
+                viewMode === 'catalog'
+                  ? 'bg-white dark:bg-slate-900 shadow-xs text-indigo-600 dark:text-indigo-400 font-black'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+              }`}
             >
-              費率對照
+              商品資料庫
             </button>
           </div>
-          <div className="flex items-center gap-2">
-            <button 
-              onClick={() => setIsInsuranceUploadModalOpen(true)} 
-              className="flex items-center gap-2 bg-amber-500 text-white px-5 py-2.5 rounded-2xl hover:bg-amber-600 shadow-lg shadow-amber-100 transition-all font-bold text-sm"
-            >
-              <Sparkles size={18} /> 上傳條款與費率
-            </button>
-            <button onClick={() => setIsAdding(true)} className="flex items-center gap-2 bg-indigo-600 text-white px-5 py-2.5 rounded-2xl hover:bg-indigo-700 shadow-xl shadow-indigo-100 transition-all font-bold text-sm">
-              <Plus size={18} /> 新增保險
-            </button>
-          </div>
+
+          <button
+            type="button"
+            onClick={() => setIsInsuranceUploadModalOpen(true)}
+            className="flex items-center gap-1.5 bg-amber-500 hover:bg-amber-600 text-white px-4 py-2.5 rounded-xl shadow-xs transition-all font-bold text-xs sm:text-sm whitespace-nowrap shrink-0 min-h-[40px]"
+          >
+            <Sparkles size={16} />
+            <span>AI 上傳條款與費率</span>
+          </button>
         </div>
       </div>
-
-      {isAdding && (
-        <motion.div initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }} className="bg-white p-8 rounded-[2rem] shadow-xl border border-indigo-100 space-y-6">
-          <div className="flex justify-between items-center">
-            <h3 className="text-xl font-bold text-slate-800">新增保險產品</h3>
-            <button 
-              onClick={() => { setAiMode('new_insurance'); setIsAIModalOpen(true); }}
-              className="flex items-center gap-2 bg-emerald-50 text-emerald-600 px-4 py-2 rounded-xl hover:bg-emerald-100 transition-colors font-bold text-sm border border-emerald-100"
-            >
-              <FileSearch size={16} /> AI 分析契約帶入
-            </button>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-slate-400 uppercase tracking-widest px-1">保險公司</label>
-              <input type="text" placeholder="如: 全球人壽" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 outline-none focus:border-indigo-500 transition-all font-medium text-base" value={newInsurance.provider ?? ""} onChange={e => setNewInsurance({...newInsurance, provider: e.target.value})} />
-            </div>
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-slate-400 uppercase tracking-widest px-1">保險名稱</label>
-              <input type="text" placeholder="如: XHR" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 outline-none focus:border-indigo-500 transition-all font-medium text-base" value={newInsurance.name ?? ""} onChange={e => setNewInsurance({...newInsurance, name: e.target.value})} />
-            </div>
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-slate-400 uppercase tracking-widest px-1">險種</label>
-              <input type="text" placeholder="如: 醫療險" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 outline-none focus:border-indigo-500 transition-all font-medium text-base" value={newInsurance.type ?? ""} onChange={e => setNewInsurance({...newInsurance, type: e.target.value})} />
-            </div>
-          </div>
-          {newInsurance.coverageSummary && (
-            <div className="bg-emerald-50 text-emerald-700 px-4 py-3 rounded-xl flex items-center gap-2 text-sm font-medium border border-emerald-100">
-              <Sparkles size={16} /> 
-              已自動寫入理賠試算所需的隱藏合約資料 ({newInsurance.planOptions?.length ? `找到 ${newInsurance.planOptions.length} 個計畫別選項` : '基本理賠數據帶入'})
-            </div>
-          )}
-          <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
-             <button onClick={() => setIsAdding(false)} className="px-6 py-3 text-slate-600 hover:bg-slate-100 rounded-xl font-bold transition-all">取消</button>
-             <button onClick={handleAdd} className="bg-indigo-600 text-white px-10 py-3 rounded-xl font-bold hover:bg-indigo-700 shadow-lg shadow-indigo-100 transition-all">儲存產品</button>
-          </div>
-        </motion.div>
-      )}
 
       {viewMode === 'planner' ? (
         <div className="space-y-8 animate-in fade-in">
@@ -8125,7 +6832,7 @@ ${targetIns.analysisRaw}
             onUpdateProfile={handleUpdateProfile}
             onAddProfile={handleAddProfile}
             onDeleteProfile={handleDeleteProfile}
-            onSavePlan={() => alert(`「${activeProfile.name}」的試算規劃已成功儲存！`)}
+            onSavePlan={() => showToast(`「${activeProfile.name}」的保單試算規劃已儲存`)}
             onExportPlan={() => window.print()}
           />
 
@@ -8148,72 +6855,62 @@ ${targetIns.analysisRaw}
             activeProfile={activeProfile}
           />
         </div>
-      ) : viewMode === 'table' ? (
-        <PremiumTrendOverview insurances={insurances} currentAge={currentAge} />
-      ) : viewMode === 'combo' ? (
-        <ComboSettingsPlan 
-          insurances={insurances} 
-          currentAge={currentAge} 
-          onGenerate={handleGenerateCoverageTable} 
-          onUpdate={handleUpdatePlanInfo}
+      ) : viewMode === 'catalog' ? (
+        <InsuranceCatalogView
+          insurances={insurances}
+          onInspectPolicy={(id) => {
+            setSelectedInsuranceId(id);
+            setViewMode('detail');
+          }}
+          onDeletePolicy={(id, name) => handleDeleteInsurance(id, name)}
+          onOpenUploadModal={() => setIsInsuranceUploadModalOpen(true)}
         />
-      ) : viewMode === 'overview' ? (
-        <CoverageOverview insurances={insurances} />
-      ) : viewMode === 'detail' ? (
-        (() => {
-          const targetIns = (selectedInsuranceId ? insurances.find(i => i.id === selectedInsuranceId) : null) || insurances[0];
-          if (!targetIns) {
-            return (
-              <div className="h-[480px] flex flex-col items-center justify-center bg-white rounded-3xl border border-slate-200 p-8 text-center space-y-4">
-                <div className="w-16 h-16 rounded-2xl bg-amber-50 text-amber-500 flex items-center justify-center shadow-xs">
-                  <ShieldCheck size={36} />
-                </div>
-                <h3 className="text-xl font-black text-slate-800">目前尚無保險項目</h3>
-                <p className="text-sm text-slate-500 max-w-sm">
-                  您可以載入推薦保單 (含 DCF 條款及理賠方案)，或點擊上傳自己的條款與費率表。
-                </p>
-                <div className="flex gap-3 pt-2">
-                  <button
-                    onClick={handleLoadBabySample}
-                    className="px-5 py-2.5 bg-amber-500 text-white font-bold text-sm rounded-xl hover:bg-amber-600 shadow-xs"
-                  >
-                    載入推薦方案 (含 DCF 條款)
-                  </button>
-                  <button
-                    onClick={() => setIsInsuranceUploadModalOpen(true)}
-                    className="px-5 py-2.5 bg-slate-100 text-slate-700 font-bold text-sm rounded-xl hover:bg-slate-200"
-                  >
-                    AI 上傳新條款
-                  </button>
-                </div>
-              </div>
-            );
-          }
-          return (
-            <InsuranceAnalysisPresentation
-              insurance={targetIns}
-              allInsurances={insurances}
-              profiles={profiles}
-              activeProfile={activeProfile}
-              onSelectInsurance={(id) => setSelectedInsuranceId(id)}
-              onBack={() => setViewMode('planner')}
-              onUpdatePolicy={handleUpdatePolicyDirect}
-              onOpenUploadModal={() => setIsInsuranceUploadModalOpen(true)}
-              onDeletePolicy={async (id) => {
-                try {
-                  await deleteDoc(doc(db, 'insurances', id));
-                  setSelectedInsuranceId(null);
-                  setViewMode('planner');
-                } catch (err) {
-                  console.error('Delete error:', err);
-                  alert('刪除失敗');
-                }
-              }}
-            />
-          );
-        })()
+      ) : selectedDetailInsurance ? (
+        <InsuranceAnalysisPresentation
+          insurance={selectedDetailInsurance}
+          allInsurances={insurances}
+          profiles={profiles}
+          activeProfile={activeProfile}
+          onSelectInsurance={(id) => setSelectedInsuranceId(id)}
+          onBack={() => setViewMode('planner')}
+          onUpdatePolicy={handleUpdatePolicyDirect}
+          onOpenUploadModal={() => setIsInsuranceUploadModalOpen(true)}
+          onDeletePolicy={async (id) => {
+            try {
+              await deleteDoc(doc(db, 'insurances', id));
+              setSelectedInsuranceId(null);
+              setViewMode('planner');
+              showToast('已刪除保險商品');
+            } catch (err) {
+              console.error('Delete error:', err);
+              showToast('刪除失敗，請稍後再試');
+            }
+          }}
+        />
       ) : (
-        <CoverageOverview insurances={insurances} />
+        <div className="h-[420px] flex flex-col items-center justify-center bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-8 text-center space-y-4">
+          <div className="w-16 h-16 rounded-2xl bg-amber-50 dark:bg-amber-950/50 text-amber-500 flex items-center justify-center shadow-xs">
+            <ShieldCheck size={34} />
+          </div>
+          <h3 className="text-xl font-black text-slate-800 dark:text-slate-100">目前尚無保險項目</h3>
+          <p className="text-sm text-slate-500 dark:text-slate-400 max-w-sm">
+            您可以載入推薦保單組合，或使用「AI 上傳條款與費率」建立新的保險商品。
+          </p>
+          <div className="flex flex-wrap justify-center gap-3 pt-2">
+            <button
+              onClick={handleLoadBabySample}
+              className="px-5 py-2.5 bg-amber-500 text-white font-bold text-sm rounded-xl hover:bg-amber-600 shadow-xs"
+            >
+              載入推薦方案
+            </button>
+            <button
+              onClick={() => setIsInsuranceUploadModalOpen(true)}
+              className="px-5 py-2.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-sm rounded-xl hover:bg-slate-200 dark:hover:bg-slate-700"
+            >
+              AI 上傳新條款
+            </button>
+          </div>
+        </div>
       )}
 
       {/* Upload Clauses & Rate Table AI Modal */}
@@ -8232,121 +6929,27 @@ ${targetIns.analysisRaw}
             });
             setSelectedInsuranceId(docRef.id);
             setViewMode('detail');
-            alert(`保險「${policyData.name}」條款與費率已辨識成功並儲存！`);
+            showToast(`「${policyData.name}」條款與費率已辨識並儲存！`);
           } catch (e: any) {
             console.error('Save policy error:', e);
-            alert(`儲存失敗: ${e?.message || '未知錯誤'}`);
+            showToast(`儲存失敗：${e?.message || '未知錯誤'}`);
           }
         }}
       />
-
-      <AnimatePresence>
-        {isAIModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-            <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} className="bg-white rounded-3xl shadow-2xl w-full max-w-lg overflow-hidden flex flex-col">
-              <div className="p-6 border-b border-slate-100 flex justify-between items-center bg-emerald-50/50">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 bg-emerald-100 rounded-2xl flex items-center justify-center text-emerald-600">
-                    {aiMode === 'premium' ? <ShieldCheck size={24} /> : <FileSearch size={24} />}
-                  </div>
-                  <div>
-                    <h3 className="text-xl font-bold text-slate-800">{aiMode === 'premium' ? 'AI 保費智慧辨識' : aiMode === 'contract' ? 'AI 契約內容分析' : 'AI 新增產品助理'}</h3>
-                    <p className="text-xs text-slate-500 font-medium">{aiMode === 'premium' ? '上傳各年齡保費表' : aiMode === 'contract' ? '分析詳細理賠項目與額度' : '上傳契約自動帶入產品資訊與理賠內容'}</p>
-                  </div>
-                </div>
-                <button onClick={() => setIsAIModalOpen(false)} className="p-2 text-slate-400 hover:bg-slate-100 rounded-full transition-colors"><X size={20} /></button>
-              </div>
-              <div className="p-8">
-                {aiFileDatas.length === 0 ? (
-                  <label className="flex flex-col items-center justify-center border-2 border-dashed border-slate-200 rounded-3xl p-12 hover:border-emerald-300 hover:bg-emerald-50/30 transition-all cursor-pointer group">
-                    <div className="w-16 h-16 bg-slate-50 rounded-2xl flex items-center justify-center text-slate-300 group-hover:bg-emerald-100 group-hover:text-emerald-500 transition-colors mb-4">
-                      <FileUp size={32} />
-                    </div>
-                    <p className="text-slate-600 font-bold">{aiMode === 'premium' ? '上傳費率對照表 (圖片或 PDF，可複選)' : '上傳契約理賠細項 (圖片或 PDF，可複選)'}</p>
-                    <p className="text-xs text-slate-400 mt-2 text-center">
-                      {aiMode === 'premium' ? '請確保文件包含「年齡」與保費數據' : '請上傳顯示保障項目、額度或給付條件的文件'}
-                    </p>
-                    <input type="file" multiple className="hidden" accept="image/*,application/pdf" onChange={async e => {
-                      const files = Array.from(e.target.files || []);
-                      const newDatas: any[] = [];
-                      for (const file of files) {
-                        const r = new FileReader();
-                        const result = await new Promise((resolve) => {
-                          r.onloadend = () => resolve(r.result);
-                          r.readAsDataURL(file);
-                        });
-                        newDatas.push({ url: result as string, type: file.type, name: file.name });
-                      }
-                      setAiFileDatas(prev => [...prev, ...newDatas]);
-                    }} />
-                  </label>
-                ) : (
-                  <div className="space-y-4">
-                    <div className="flex gap-4 overflow-x-auto pb-4">
-                      {aiFileDatas.map((data, idx) => (
-                        <div key={idx} className="relative w-48 shrink-0 aspect-video rounded-2xl overflow-hidden border border-slate-200 bg-slate-50 shadow-inner flex items-center justify-center">
-                          {data.type === 'application/pdf' ? (
-                            <div className="flex flex-col items-center gap-3">
-                              <FileText size={32} className="text-rose-500" />
-                              <p className="text-xs font-bold text-slate-600 max-w-[80%] truncate">{data.name}</p>
-                              <span className="text-[9px] bg-rose-100 text-rose-600 px-2 py-0.5 rounded-full font-bold uppercase tracking-widest">PDF</span>
-                            </div>
-                          ) : (
-                            <img src={data.url} className="w-full h-full object-contain" />
-                          )}
-                          <button onClick={() => setAiFileDatas(prev => prev.filter((_, i) => i !== idx))} className="absolute top-2 right-2 p-1.5 bg-rose-500 text-white rounded-xl shadow hover:bg-rose-600 transition-colors"><X size={14} /></button>
-                        </div>
-                      ))}
-                      
-                      <label className="w-48 shrink-0 aspect-video rounded-2xl flex flex-col items-center justify-center border-2 border-dashed border-slate-200 hover:border-emerald-300 hover:bg-emerald-50/30 transition-all cursor-pointer group">
-                        <Plus size={24} className="text-slate-300 group-hover:text-emerald-500 mb-2" />
-                        <span className="text-xs font-bold text-slate-500 group-hover:text-emerald-600">加入更多</span>
-                        <input type="file" multiple className="hidden" accept="image/*,application/pdf" onChange={async e => {
-                          const files = Array.from(e.target.files || []);
-                          const newDatas: any[] = [];
-                          for (const file of files) {
-                            const r = new FileReader();
-                            const result = await new Promise((resolve) => {
-                              r.onloadend = () => resolve(r.result);
-                              r.readAsDataURL(file);
-                            });
-                            newDatas.push({ url: result as string, type: file.type, name: file.name });
-                          }
-                          setAiFileDatas(prev => [...prev, ...newDatas]);
-                        }} />
-                      </label>
-                    </div>
-                    <div className="flex gap-3">
-                      <button 
-                        onClick={aiMode === 'premium' ? handleAIProcess : aiMode === 'contract' ? handleContractAnalysis : handleNewInsuranceAIProcess} 
-                        disabled={isAIProcessing} 
-                        className={`flex-1 flex items-center justify-center gap-2 py-4 rounded-2xl font-bold text-white transition-all shadow-lg ${isAIProcessing ? 'bg-slate-300' : 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-200'}`}
-                      >
-                        {isAIProcessing ? <Loader2 className="animate-spin" size={24} /> : <Sparkles size={24} />}
-                        {isAIProcessing ? '正在嘗試讀取文件...' : '開始 AI 文件分析'}
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
     </div>
   );
 };
 
-const BudgetPage = ({ user, setDeleteTarget }: { user: User; setDeleteTarget: (target: any) => void }) => {
+const BudgetPage = ({ user, setDeleteTarget, showToast }: { user: User; setDeleteTarget: (target: any) => void; showToast?: (msg: string) => void }) => {
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [salaries, setSalaries] = useState<SalaryRecord[]>([]);
   const [wifeSalaries, setWifeSalaries] = useState<any[]>([]);
   const [childRecords, setChildRecords] = useState<ChildRecord[]>([]);
-  const [activeSubTab, setActiveSubTab] = useState<'general' | 'longterm' | 'planner'>('general');
+  const [activeSubTab, setActiveSubTab] = useState<'general' | 'longterm' | 'child-planner' | 'child-tracker' | 'ivf'>('general');
   const [belongingFilter, setBelongingFilter] = useState<'all' | 'my' | 'wife' | 'joint' | 'childcare' | 'income'>('all');
-  const [childSubTab, setChildSubTab] = useState<'planner' | 'tracker' | 'ivf'>('planner');
   const [isAdding, setIsAdding] = useState(false);
   const [isAddingChild, setIsAddingChild] = useState(false);
+  const [showCloneConfirm, setShowCloneConfirm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingData, setEditingData] = useState<Partial<Budget>>({});
   const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
@@ -8709,8 +7312,7 @@ const BudgetPage = ({ user, setDeleteTarget }: { user: User; setDeleteTarget: (t
     }
   };
 
-  const handleCloneLastYear = async () => {
-    if (!window.confirm(`確認要從 ${selectedYear - 1} 年複製預算項目到 ${selectedYear} 年嗎？`)) return;
+  const executeCloneLastYear = async () => {
     try {
       const lastYearBudgets = [...budgets]
         .filter(b => b.year === selectedYear - 1)
@@ -8721,6 +7323,8 @@ const BudgetPage = ({ user, setDeleteTarget }: { user: User; setDeleteTarget: (t
         return addDoc(collection(db, 'budgets'), { ...data, year: selectedYear, spent: 0, isPaid: false, order: index });
       });
       await Promise.all(batchPromises);
+      setShowCloneConfirm(false);
+      showToast?.(`已從 ${selectedYear - 1} 年複製 ${lastYearBudgets.length} 筆預算項目`);
     } catch (error) {
       handleFirestoreError(error, OperationType.CREATE, 'budgets');
     }
@@ -8748,100 +7352,118 @@ const BudgetPage = ({ user, setDeleteTarget }: { user: User; setDeleteTarget: (t
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
-          <h2 className="text-2xl font-bold text-slate-800">家庭與個人年度預算</h2>
-          <p className="text-xs text-slate-500 mt-1">整合個人開銷、配偶支出、共同家庭預算與育兒補助收支</p>
+          <h2 className="text-2xl font-bold text-slate-800 dark:text-slate-100">家庭與個人年度預算</h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">整合個人開銷、配偶支出、共同家庭預算與育兒補助收支</p>
           <div className="flex items-center gap-2 mt-2">
-            <button onClick={() => setSelectedYear(selectedYear - 1)} className="p-1 hover:bg-slate-100 rounded text-slate-500">
+            <button onClick={() => setSelectedYear(selectedYear - 1)} className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg text-slate-500 dark:text-slate-400">
               <ChevronLeft size={20} />
             </button>
-            <span className="text-lg font-bold text-indigo-600">{selectedYear} 年</span>
-            <button onClick={() => setSelectedYear(selectedYear + 1)} className="p-1 hover:bg-slate-100 rounded text-slate-500">
+            <span className="text-lg font-bold text-indigo-600 dark:text-indigo-400 tabular-nums">{selectedYear} 年</span>
+            <button onClick={() => setSelectedYear(selectedYear + 1)} className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg text-slate-500 dark:text-slate-400">
               <ChevronRight size={20} />
             </button>
           </div>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2 w-full md:w-auto">
           {filteredBudgets.length === 0 && hasPreviousYearData && (
-            <button onClick={handleCloneLastYear} className="flex items-center gap-2 bg-indigo-50 text-indigo-600 px-4 py-2 rounded-lg hover:bg-indigo-100 transition-colors shadow-sm text-sm font-bold">
+            <button onClick={() => setShowCloneConfirm(true)} className="flex items-center justify-center gap-2 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 px-4 py-2.5 rounded-xl hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition-colors shadow-sm text-sm font-bold">
               <Copy size={18} /> 複製上年度
             </button>
           )}
-          <button onClick={() => setIsAdding(true)} className="flex items-center gap-2 bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700 transition-colors shadow-lg text-sm font-bold">
+          <button onClick={() => setIsAdding(true)} className="flex-1 md:flex-none flex items-center justify-center gap-2 bg-indigo-600 text-white px-4 py-2.5 rounded-xl hover:bg-indigo-700 transition-colors shadow-lg text-sm font-bold">
             <Plus size={18} /> 新增預算/收入項目
           </button>
         </div>
       </div>
 
-      <div className="flex border-b border-slate-200">
-        <button 
-          onClick={() => setActiveSubTab('general')}
-          className={`px-6 py-3 text-sm font-bold transition-colors relative ${activeSubTab === 'general' ? 'text-indigo-600' : 'text-slate-400 hover:text-slate-600'}`}
-        >
-          家庭與個人預算總覽
-          {activeSubTab === 'general' && <motion.div layoutId="subtab" className="absolute bottom-0 left-0 right-0 h-0.5 bg-indigo-600" />}
-        </button>
-        <button 
-          onClick={() => setActiveSubTab('longterm')}
-          className={`px-6 py-3 text-sm font-bold transition-colors relative flex items-center gap-1.5 ${activeSubTab === 'longterm' ? 'text-indigo-600' : 'text-slate-400 hover:text-slate-600'}`}
-        >
-          <Sparkles size={14} className={activeSubTab === 'longterm' ? 'text-amber-500' : ''} />
-          <span>長期收支規劃 (10~25年)</span>
-          {activeSubTab === 'longterm' && <motion.div layoutId="subtab" className="absolute bottom-0 left-0 right-0 h-0.5 bg-indigo-600" />}
-        </button>
-        <button 
-          onClick={() => setActiveSubTab('planner')}
-          className={`px-6 py-3 text-sm font-bold transition-colors relative ${activeSubTab === 'planner' ? 'text-indigo-600' : 'text-slate-400 hover:text-slate-600'}`}
-        >
-          育兒現金流與補助規劃
-          {activeSubTab === 'planner' && <motion.div layoutId="subtab" className="absolute bottom-0 left-0 right-0 h-0.5 bg-indigo-600" />}
-        </button>
+      {/* Inline Clone Confirmation Modal */}
+      {showCloneConfirm && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[120] flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-sm p-6 shadow-2xl space-y-4">
+            <h3 className="text-lg font-bold text-slate-800 dark:text-slate-100">複製上年度預算</h3>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              確認要從 <span className="font-bold text-indigo-600 dark:text-indigo-400">{selectedYear - 1} 年</span> 複製所有預算與收入項目到 <span className="font-bold text-indigo-600 dark:text-indigo-400">{selectedYear} 年</span> 嗎？
+            </p>
+            <div className="flex gap-3 pt-2">
+              <button onClick={() => setShowCloneConfirm(false)} className="flex-1 py-2.5 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold rounded-xl hover:bg-slate-200 dark:hover:bg-slate-700 text-sm">取消</button>
+              <button onClick={executeCloneLastYear} className="flex-1 py-2.5 bg-indigo-600 text-white font-bold rounded-xl hover:bg-indigo-700 text-sm">確認複製</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Flattened Top-Level Scrollable Tabs */}
+      <div className="flex items-center gap-1 border-b border-slate-200 dark:border-slate-800 overflow-x-auto no-scrollbar">
+        {[
+          { id: 'general', label: '家庭與個人預算總覽' },
+          { id: 'longterm', label: '長期收支規劃 (10~25年)', icon: Sparkles },
+          { id: 'child-planner', label: '育兒現金流' },
+          { id: 'child-tracker', label: '育兒記帳與預算' },
+          { id: 'ivf', label: '試管嬰兒費用' }
+        ].map(tab => {
+          const Icon = tab.icon;
+          const isActive = activeSubTab === tab.id;
+          return (
+            <button 
+              key={tab.id}
+              onClick={() => setActiveSubTab(tab.id as any)}
+              className={`px-4 md:px-5 py-3 text-sm font-bold whitespace-nowrap transition-colors relative flex items-center gap-1.5 shrink-0 ${
+                isActive ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+              }`}
+            >
+              {Icon && <Icon size={14} className={isActive ? 'text-amber-500' : ''} />}
+              <span>{tab.label}</span>
+              {isActive && <motion.div layoutId="subtab" className="absolute bottom-0 left-0 right-0 h-0.5 bg-indigo-600 dark:bg-indigo-400" />}
+            </button>
+          );
+        })}
       </div>
 
       {activeSubTab === 'general' ? (
         <>
           {/* 家庭財務總覽面板 */}
           <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
-            <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm col-span-2 md:col-span-1" title={`我的年實領: $${Math.round(stats.totalSalaryIncome).toLocaleString()} + 老婆年實領: $${Math.round(stats.totalWifeSalaryIncome).toLocaleString()} ($${Math.round(stats.wifeBaseMonthlyNet).toLocaleString()}×13)`}>
-              <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1 truncate">家庭總收入 (年)</p>
-              <p className="text-xl font-black text-emerald-600 truncate">${Math.floor(stats.totalHouseholdIncome).toLocaleString()}</p>
-              <p className="text-[10px] text-slate-500 mt-1 truncate">
+            <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm col-span-2 md:col-span-1" title={`我的年實領: $${Math.round(stats.totalSalaryIncome).toLocaleString()} + 老婆年實領: $${Math.round(stats.totalWifeSalaryIncome).toLocaleString()} ($${Math.round(stats.wifeBaseMonthlyNet).toLocaleString()}×13)`}>
+              <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1 truncate">家庭總收入 (年)</p>
+              <p className="text-xl font-black text-emerald-600 dark:text-emerald-400 tabular-nums truncate">${Math.floor(stats.totalHouseholdIncome).toLocaleString()}</p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 truncate tabular-nums">
                 我 ${Math.round(stats.totalSalaryIncome / 10000)}萬 + 老婆 ${Math.round(stats.wifeBaseMonthlyNet).toLocaleString()}×13
               </p>
             </div>
-            <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-              <p className="text-[10px] font-bold text-sky-600 uppercase tracking-widest mb-1 truncate">我的個人支出</p>
-              <p className="text-xl font-black text-sky-700 truncate">${Math.floor(stats.myExpensesTotal).toLocaleString()}</p>
-              <p className="text-[10px] text-slate-400 mt-1 truncate">年化小計</p>
+            <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm">
+              <p className="text-[11px] font-bold text-sky-600 dark:text-sky-400 uppercase tracking-wider mb-1 truncate">我的個人支出</p>
+              <p className="text-xl font-black text-sky-700 dark:text-sky-300 tabular-nums truncate">${Math.floor(stats.myExpensesTotal).toLocaleString()}</p>
+              <p className="text-[11px] text-slate-400 mt-1 truncate">年化小計</p>
             </div>
-            <div className="bg-white p-4 rounded-xl border border-rose-100 bg-rose-50/20 shadow-sm">
-              <p className="text-[10px] font-bold text-rose-600 uppercase tracking-widest mb-1 truncate">老婆個人支出</p>
-              <p className="text-xl font-black text-rose-700 truncate">${Math.floor(stats.wifeExpensesTotal).toLocaleString()}</p>
-              <p className="text-[10px] text-rose-400 mt-1 truncate">關懷配偶負擔</p>
+            <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-rose-100 dark:border-rose-900/40 bg-rose-50/20 dark:bg-rose-950/20 shadow-sm">
+              <p className="text-[11px] font-bold text-rose-600 dark:text-rose-400 uppercase tracking-wider mb-1 truncate">老婆個人支出</p>
+              <p className="text-xl font-black text-rose-700 dark:text-rose-300 tabular-nums truncate">${Math.floor(stats.wifeExpensesTotal).toLocaleString()}</p>
+              <p className="text-[11px] text-rose-400 mt-1 truncate">配偶項目</p>
             </div>
-            <div className="bg-white p-4 rounded-xl border border-indigo-100 bg-indigo-50/20 shadow-sm">
-              <p className="text-[10px] font-bold text-indigo-600 uppercase tracking-widest mb-1 truncate">兩人共同支出</p>
-              <p className="text-xl font-black text-indigo-700 truncate">${Math.floor(stats.jointExpensesTotal).toLocaleString()}</p>
-              <p className="text-[10px] text-indigo-400 mt-1 truncate">房租/水電/生活</p>
+            <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-indigo-100 dark:border-indigo-900/40 bg-indigo-50/20 dark:bg-indigo-950/20 shadow-sm">
+              <p className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 uppercase tracking-wider mb-1 truncate">兩人共同支出</p>
+              <p className="text-xl font-black text-indigo-700 dark:text-indigo-300 tabular-nums truncate">${Math.floor(stats.jointExpensesTotal).toLocaleString()}</p>
+              <p className="text-[11px] text-indigo-400 mt-1 truncate">房租/水電/生活</p>
             </div>
-            <div className="bg-white p-4 rounded-xl border border-amber-100 bg-amber-50/20 shadow-sm" title={`育兒總支出 $${Math.floor(stats.childcareGross).toLocaleString()} - 育兒補助 $${Math.floor(stats.childcareSubsidies).toLocaleString()}`}>
-              <p className="text-[10px] font-bold text-amber-600 uppercase tracking-widest mb-1 truncate">育兒淨支出</p>
-              <p className="text-xl font-black text-amber-700 truncate">${Math.floor(stats.totalChildcareNetExpense).toLocaleString()}</p>
-              <p className="text-[10px] text-amber-600 mt-1 truncate">已扣補助 ${Math.floor(stats.childcareSubsidies).toLocaleString()}</p>
+            <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-amber-100 dark:border-amber-900/40 bg-amber-50/20 dark:bg-amber-950/20 shadow-sm" title={`育兒總支出 $${Math.floor(stats.childcareGross).toLocaleString()} - 育兒補助 $${Math.floor(stats.childcareSubsidies).toLocaleString()}`}>
+              <p className="text-[11px] font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider mb-1 truncate">育兒淨支出</p>
+              <p className="text-xl font-black text-amber-700 dark:text-amber-300 tabular-nums truncate">${Math.floor(stats.totalChildcareNetExpense).toLocaleString()}</p>
+              <p className="text-[11px] text-amber-600 dark:text-amber-400 mt-1 truncate tabular-nums">已扣補助 ${Math.floor(stats.childcareSubsidies).toLocaleString()}</p>
             </div>
-            <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-              <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-1 truncate">家庭總支出</p>
-              <p className="text-xl font-black text-slate-900 truncate">${Math.floor(stats.totalExpenses).toLocaleString()}</p>
-              <p className="text-[10px] text-slate-400 mt-1 truncate">各項年化支出總和</p>
+            <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm">
+              <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1 truncate">家庭總支出</p>
+              <p className="text-xl font-black text-slate-900 dark:text-slate-100 tabular-nums truncate">${Math.floor(stats.totalExpenses).toLocaleString()}</p>
+              <p className="text-[11px] text-slate-400 mt-1 truncate">各項年化總和</p>
             </div>
             <div className="bg-indigo-600 p-4 rounded-xl text-white shadow-md col-span-2 md:col-span-1">
-              <p className="text-[10px] font-bold text-indigo-200 uppercase tracking-widest mb-1 truncate">預估年度結餘</p>
-              <p className="text-xl font-black truncate">${Math.floor(stats.annualSurplus).toLocaleString()}</p>
-              <p className="text-[10px] text-indigo-200 mt-1 truncate">平均月存 ${Math.floor(stats.monthlySurplus).toLocaleString()}</p>
+              <p className="text-[11px] font-bold text-indigo-200 uppercase tracking-wider mb-1 truncate">預估年度結餘</p>
+              <p className="text-xl font-black tabular-nums truncate">${Math.floor(stats.annualSurplus).toLocaleString()}</p>
+              <p className="text-[11px] text-indigo-200 mt-1 truncate tabular-nums">平均月存 ${Math.floor(stats.monthlySurplus).toLocaleString()}</p>
             </div>
           </div>
 
           {/* 分類篩選頁籤 */}
-          <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-100 p-1.5 rounded-xl">
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-100 dark:bg-slate-800/80 p-1.5 rounded-xl">
             <div className="flex flex-wrap items-center gap-1">
               {[
                 { id: 'all', label: '全部項目' },
@@ -8854,7 +7476,11 @@ const BudgetPage = ({ user, setDeleteTarget }: { user: User; setDeleteTarget: (t
                 <button
                   key={tab.id}
                   onClick={() => setBelongingFilter(tab.id as any)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${belongingFilter === tab.id ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                    belongingFilter === tab.id
+                      ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-sm'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
                 >
                   {tab.label}
                 </button>
@@ -8863,15 +7489,15 @@ const BudgetPage = ({ user, setDeleteTarget }: { user: User; setDeleteTarget: (t
           </div>
 
       {isAdding && (
-        <motion.div initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }} className="bg-white p-6 rounded-xl shadow-md border border-indigo-100 space-y-4">
+        <motion.div initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }} className="bg-white dark:bg-slate-900 p-6 rounded-xl shadow-md border border-indigo-100 dark:border-slate-800 space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
             <div className="space-y-1">
               <label className="text-xs font-bold text-slate-400 uppercase">項目名稱</label>
-              <input type="text" placeholder="如: 保險, 房租" className="w-full p-2 border rounded-md" value={newBudget.category ?? ""} onChange={e => setNewBudget({...newBudget, category: e.target.value})} />
+              <input type="text" placeholder="如: 保險, 房租" className="w-full p-2.5 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 rounded-lg text-sm" value={newBudget.category ?? ""} onChange={e => setNewBudget({...newBudget, category: e.target.value})} />
             </div>
             <div className="space-y-1">
               <label className="text-xs font-bold text-slate-400 uppercase">歸屬分類</label>
-              <select className="w-full p-2 border rounded-md bg-white text-sm" value={newBudget.belonging ?? 'joint'} onChange={e => setNewBudget({...newBudget, belonging: e.target.value})}>
+              <select className="w-full p-2.5 border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 text-sm" value={newBudget.belonging ?? 'joint'} onChange={e => setNewBudget({...newBudget, belonging: e.target.value})}>
                 <option value="joint">兩人共同</option>
                 <option value="my">我的個人</option>
                 <option value="wife">老婆個人</option>
@@ -8882,7 +7508,7 @@ const BudgetPage = ({ user, setDeleteTarget }: { user: User; setDeleteTarget: (t
             </div>
             <div className="space-y-1">
               <label className="text-xs font-bold text-slate-400 uppercase">頻率</label>
-              <select className="w-full p-2 border rounded-md bg-white text-sm" value={newBudget.frequency ?? 'annually'} onChange={e => setNewBudget({...newBudget, frequency: e.target.value as any})}>
+              <select className="w-full p-2.5 border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 text-sm" value={newBudget.frequency ?? 'annually'} onChange={e => setNewBudget({...newBudget, frequency: e.target.value as any})}>
                 <option value="annually">每年 (一次性)</option>
                 <option value="monthly">每月 (循環)</option>
                 <option value="quarterly">每季</option>
@@ -8891,17 +7517,17 @@ const BudgetPage = ({ user, setDeleteTarget }: { user: User; setDeleteTarget: (t
             </div>
             <div className="space-y-1">
               <label className="text-xs font-bold text-slate-400 uppercase">單次預算金額</label>
-              <input type="number" className="w-full p-2 border rounded-md" value={newBudget.allocated ?? 0} onChange={e => setNewBudget({...newBudget, allocated: Number(e.target.value)})} />
+              <input type="number" className="w-full p-2.5 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 rounded-lg text-sm tabular-nums" value={newBudget.allocated ?? 0} onChange={e => setNewBudget({...newBudget, allocated: Number(e.target.value)})} />
             </div>
             <div className="flex items-end pb-2">
               <label className="flex items-center gap-2 cursor-pointer select-none">
                 <input type="checkbox" checked={newBudget.isPaid ?? false} onChange={e => setNewBudget({...newBudget, isPaid: e.target.checked})} className="w-4 h-4 text-indigo-600 rounded focus:ring-indigo-500" />
-                <span className="text-sm font-medium text-slate-600">已支付 (標記為完全支出)</span>
+                <span className="text-sm font-medium text-slate-600 dark:text-slate-300">已支付 (標記為完全支出)</span>
               </label>
             </div>
           </div>
-          <div className="flex justify-end gap-3 pt-2 border-t">
-            <button onClick={() => setIsAdding(false)} className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg">取消</button>
+          <div className="flex justify-end gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <button onClick={() => setIsAdding(false)} className="px-4 py-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg font-medium">取消</button>
             <button onClick={handleAdd} className="bg-indigo-600 text-white px-6 py-2 rounded-lg hover:bg-indigo-700 font-bold">儲存</button>
           </div>
         </motion.div>
@@ -8909,11 +7535,11 @@ const BudgetPage = ({ user, setDeleteTarget }: { user: User; setDeleteTarget: (t
 
       <div className="space-y-6">
         {[
-          { id: 'income', label: '收入與補助', color: 'bg-emerald-50 text-emerald-700', badgeColor: 'bg-emerald-100 text-emerald-700' },
-          { id: 'my', label: '我的個人支出', color: 'bg-sky-50 text-sky-700', badgeColor: 'bg-sky-100 text-sky-700' },
-          { id: 'wife', label: '老婆個人支出', color: 'bg-rose-50 text-rose-700', badgeColor: 'bg-rose-100 text-rose-700' },
-          { id: 'joint', label: '兩人共同支出', color: 'bg-indigo-50 text-indigo-700', badgeColor: 'bg-indigo-100 text-indigo-700' },
-          { id: 'childcare', label: '育兒支出', color: 'bg-amber-50 text-amber-700', badgeColor: 'bg-amber-100 text-amber-700' }
+          { id: 'income', label: '收入與補助', color: 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300' },
+          { id: 'my', label: '我的個人支出', color: 'bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300' },
+          { id: 'wife', label: '老婆個人支出', color: 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300' },
+          { id: 'joint', label: '兩人共同支出', color: 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300' },
+          { id: 'childcare', label: '育兒支出', color: 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300' }
         ].filter(section => belongingFilter === 'all' || belongingFilter === section.id).map(section => {
           const sectionItems = filteredBudgets.filter(b => {
              const itemBelonging = b.belonging || 'joint';
@@ -8924,23 +7550,165 @@ const BudgetPage = ({ user, setDeleteTarget }: { user: User; setDeleteTarget: (t
           
           if (sectionItems.length === 0) return null;
 
+          const getVal = (b: any) => (section.id === 'childcare' && b.belonging === 'subsidy') ? -b.allocated : b.allocated;
+          const getSpent = (b: any) => (section.id === 'childcare' && b.belonging === 'subsidy') ? -b.spent : b.spent;
+          const secYearlyTotal = sectionItems.filter(b => b.frequency !== 'monthly').reduce((sum, b) => sum + getVal(b), 0);
+          const secMonthlyTotal = sectionItems.filter(b => b.frequency === 'monthly').reduce((sum, b) => sum + getVal(b), 0);
+          const secYearlyEquivalentTotal = secYearlyTotal + (secMonthlyTotal * 12);
+          const secTotalSpent = sectionItems.reduce((sum, b) => sum + (b.frequency === 'monthly' ? (getSpent(b) * 12) : getSpent(b)), 0);
+
           return (
-            <div key={section.id} className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-              <div className={`px-4 py-3 font-bold text-sm ${section.color} border-b border-slate-200 flex items-center gap-2`}>
-                {section.label}
-                <span className={`text-xs px-2 py-0.5 rounded-full bg-white/50`}>{sectionItems.length}</span>
+            <div key={section.id} className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 overflow-hidden">
+              <div className={`px-4 py-3 font-bold text-sm ${section.color} border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2`}>
+                <div className="flex items-center gap-2">
+                  <span>{section.label}</span>
+                  <span className="text-xs px-2 py-0.5 rounded-full bg-white/60 dark:bg-slate-900/50 tabular-nums">{sectionItems.length}</span>
+                </div>
+                <span className="text-xs font-bold tabular-nums md:hidden">
+                  年計 ${Math.floor(secYearlyEquivalentTotal).toLocaleString()}
+                </span>
               </div>
-              <table className="w-full text-left">
-                <thead className="bg-slate-50 border-b border-slate-200">
+
+              {/* Mobile Card List (< md) */}
+              <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                {sectionItems.map(budget => {
+                  const yearlyEquiv = budget.frequency === 'monthly' ? budget.allocated * 12 : budget.allocated;
+                  const isEditing = editingId === budget.id;
+                  const displaySpent = budget.isPaid ? (budget.allocated || 0) : (budget.spent || 0);
+                  const belongText =
+                    (budget.belonging || 'joint') === 'my' ? '我的個人' :
+                    (budget.belonging || 'joint') === 'wife' ? '老婆個人' :
+                    (budget.belonging || 'joint') === 'childcare' ? '育兒支出' :
+                    (budget.belonging === 'subsidy') ? '育兒補助' :
+                    ((budget.belonging || 'joint') === 'income') ? '一般收入' : '兩人共同';
+
+                  return (
+                    <div key={budget.id} className={`p-4 space-y-3 ${budget.isPaid ? 'bg-emerald-50/20 dark:bg-emerald-950/10' : ''}`}>
+                      {isEditing ? (
+                        <div className="space-y-2.5 bg-indigo-50/40 dark:bg-indigo-950/30 p-3 rounded-xl">
+                          <input
+                            className="w-full bg-white dark:bg-slate-800 border border-indigo-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm font-bold text-slate-800 dark:text-slate-100"
+                            value={editingData.category ?? budget.category}
+                            onChange={e => setEditingData({...editingData, category: e.target.value})}
+                          />
+                          <div className="grid grid-cols-2 gap-2">
+                            <select
+                              className="p-2 border border-indigo-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 rounded-lg text-xs"
+                              value={editingData.belonging ?? budget.belonging ?? 'joint'}
+                              onChange={e => setEditingData({...editingData, belonging: e.target.value})}
+                            >
+                              <option value="joint">兩人共同</option>
+                              <option value="my">我的個人</option>
+                              <option value="wife">老婆個人</option>
+                              <option value="childcare">育兒支出</option>
+                              <option value="subsidy">育兒補助款</option>
+                              <option value="income">一般收入</option>
+                            </select>
+                            <select
+                              className="p-2 border border-indigo-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 rounded-lg text-xs"
+                              value={editingData.frequency ?? budget.frequency}
+                              onChange={e => setEditingData({...editingData, frequency: e.target.value as any})}
+                            >
+                              <option value="annually">每年</option>
+                              <option value="monthly">每月</option>
+                              <option value="quarterly">每季</option>
+                            </select>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <span className="text-[10px] text-slate-500">單次金額</span>
+                              <input
+                                type="number"
+                                className="w-full bg-white dark:bg-slate-800 border border-indigo-200 dark:border-slate-700 rounded-lg p-2 text-sm tabular-nums"
+                                value={editingData.allocated ?? budget.allocated}
+                                onChange={e => setEditingData({...editingData, allocated: Number(e.target.value)})}
+                              />
+                            </div>
+                            <div>
+                              <span className="text-[10px] text-slate-500">已支出</span>
+                              <input
+                                type="number"
+                                className="w-full bg-white dark:bg-slate-800 border border-indigo-200 dark:border-slate-700 rounded-lg p-2 text-sm tabular-nums"
+                                value={editingData.spent ?? budget.spent}
+                                onChange={e => setEditingData({...editingData, spent: Number(e.target.value)})}
+                              />
+                            </div>
+                          </div>
+                          <div className="flex justify-end gap-2 pt-1">
+                            <button onClick={() => setEditingId(null)} className="px-3 py-1.5 text-xs font-bold text-slate-500">取消</button>
+                            <button onClick={handleSaveEdit} className="px-4 py-1.5 bg-indigo-600 text-white rounded-lg text-xs font-bold">儲存</button>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <h4 className="font-bold text-slate-800 dark:text-slate-100 text-sm">{budget.category}</h4>
+                              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                                {belongText} · {freqLabels[budget.frequency || 'annually']}
+                              </p>
+                            </div>
+                            <div className="text-right">
+                              <p className="text-sm font-black text-indigo-600 dark:text-indigo-400 tabular-nums">
+                                ${(yearlyEquiv || 0).toLocaleString()}
+                                <span className="text-[11px] font-medium text-slate-400"> /年</span>
+                              </p>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                                單次 ${(budget.allocated || 0).toLocaleString()}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800/80">
+                            <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                              已支出：<strong className="text-slate-800 dark:text-slate-200">${displaySpent.toLocaleString()}</strong>
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                onClick={() => togglePaid(budget)}
+                                className={`min-h-[36px] px-3 rounded-lg text-xs font-bold flex items-center gap-1 transition-colors ${
+                                  budget.isPaid
+                                    ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
+                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                                }`}
+                              >
+                                <CheckCircle2 size={14} />
+                                {budget.isPaid ? '已支付' : '未支付'}
+                              </button>
+                              <button
+                                onClick={() => { setEditingId(budget.id); setEditingData(budget); }}
+                                className="p-2 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 rounded-lg"
+                                aria-label="編輯"
+                              >
+                                <Edit2 size={15} />
+                              </button>
+                              <button
+                                onClick={() => handleDelete(budget.id, budget.category)}
+                                className="p-2 text-slate-400 hover:text-rose-500 rounded-lg"
+                                aria-label="刪除"
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </div>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop Table (>= md) */}
+              <table className="hidden md:table w-full text-left">
+                <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">
                   <tr>
-                    <th className="p-3 text-xs font-bold text-slate-500 uppercase tracking-widest pl-10">項目</th>
-                    <th className="p-3 text-xs font-bold text-slate-500 uppercase tracking-widest text-center">歸屬</th>
-                    <th className="p-3 text-xs font-bold text-slate-500 uppercase tracking-widest text-center">頻率</th>
-                    <th className="p-3 text-xs font-bold text-slate-500 uppercase tracking-widest text-right">預算金額</th>
-                    <th className="p-3 text-xs font-bold text-slate-500 uppercase tracking-widest text-right whitespace-nowrap">換算每年</th>
-                    <th className="p-3 text-xs font-bold text-slate-500 uppercase tracking-widest text-right">已支出</th>
-                    <th className="p-3 text-xs font-bold text-slate-500 uppercase tracking-widest text-center">狀態</th>
-                    <th className="p-3 text-xs font-bold text-slate-500 uppercase tracking-widest text-center">操作</th>
+                    <th className="p-3 text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider pl-10">項目</th>
+                    <th className="p-3 text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-center">歸屬</th>
+                    <th className="p-3 text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-center">頻率</th>
+                    <th className="p-3 text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-right">預算金額</th>
+                    <th className="p-3 text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-right whitespace-nowrap">換算每年</th>
+                    <th className="p-3 text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-right">已支出</th>
+                    <th className="p-3 text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-center">狀態</th>
+                    <th className="p-3 text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-center">操作</th>
                   </tr>
                 </thead>
                 <Reorder.Group 
@@ -8948,7 +7716,7 @@ const BudgetPage = ({ user, setDeleteTarget }: { user: User; setDeleteTarget: (t
                   axis="y" 
                   values={sectionItems} 
                   onReorder={handleReorder}
-                  className="divide-y divide-slate-100"
+                  className="divide-y divide-slate-100 dark:divide-slate-800"
                 >
                   {sectionItems.map(budget => {
               const yearlyEquiv = budget.frequency === 'monthly' ? budget.allocated * 12 : budget.allocated;
@@ -8959,15 +7727,15 @@ const BudgetPage = ({ user, setDeleteTarget }: { user: User; setDeleteTarget: (t
                   key={budget.id} 
                   value={budget}
                   as="tr"
-                  className={`group hover:bg-slate-50/50 transition-colors ${budget.isPaid ? 'bg-emerald-50/10' : ''} ${isEditing ? 'bg-indigo-50/30' : ''} cursor-grab active:cursor-grabbing border-b border-slate-100 last:border-0`}
+                  className={`group hover:bg-slate-50/50 dark:hover:bg-slate-800/40 transition-colors ${budget.isPaid ? 'bg-emerald-50/10 dark:bg-emerald-950/10' : ''} ${isEditing ? 'bg-indigo-50/30 dark:bg-indigo-950/30' : ''} cursor-grab active:cursor-grabbing border-b border-slate-100 dark:border-slate-800 last:border-0`}
                 >
-                  <td className="px-3 py-1.5 font-bold text-slate-800 relative pl-10">
-                    <div className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-300 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <td className="px-3 py-2 font-bold text-slate-800 dark:text-slate-200 relative pl-10">
+                    <div className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-300 dark:text-slate-600 opacity-0 group-hover:opacity-100 transition-opacity">
                       <GripVertical size={16} />
                     </div>
                     {isEditing ? (
                       <input 
-                        className="w-full bg-white border border-indigo-200 rounded p-1 text-sm focus:ring-1 focus:ring-indigo-400 outline-none" 
+                        className="w-full bg-white dark:bg-slate-800 border border-indigo-200 dark:border-slate-700 rounded p-1 text-sm focus:ring-1 focus:ring-indigo-400 outline-none" 
                         value={editingData.category ?? budget.category} 
                         onChange={e => setEditingData({...editingData, category: e.target.value})}
                       />
@@ -8975,10 +7743,10 @@ const BudgetPage = ({ user, setDeleteTarget }: { user: User; setDeleteTarget: (t
                       <span onClick={() => { setEditingId(budget.id); setEditingData(budget); }}>{budget.category}</span>
                     )}
                   </td>
-                  <td className="px-3 py-1.5 text-center">
+                  <td className="px-3 py-2 text-center">
                     {isEditing ? (
                       <select 
-                        className="p-1 border border-indigo-200 rounded text-[10px] outline-none" 
+                        className="p-1 border border-indigo-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded text-[11px] outline-none" 
                         value={editingData.belonging ?? budget.belonging ?? 'joint'}
                         onChange={e => setEditingData({...editingData, belonging: e.target.value})}
                       >
@@ -8990,13 +7758,13 @@ const BudgetPage = ({ user, setDeleteTarget }: { user: User; setDeleteTarget: (t
                         <option value="income">一般收入</option>
                       </select>
                     ) : (
-                      <span className={`text-[9px] font-bold px-2 py-0.5 rounded-full ${
-                        (budget.belonging || 'joint') === 'my' ? 'bg-sky-50 text-sky-600' :
-                        (budget.belonging || 'joint') === 'wife' ? 'bg-rose-50 text-rose-600' :
-                        (budget.belonging || 'joint') === 'childcare' ? 'bg-amber-50 text-amber-600' :
-                        (budget.belonging === 'subsidy') ? 'bg-emerald-50 text-emerald-600' :
-                        ((budget.belonging || 'joint') === 'income') ? 'bg-emerald-50 text-emerald-600' :
-                        'bg-indigo-50 text-indigo-600'
+                      <span className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${
+                        (budget.belonging || 'joint') === 'my' ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400' :
+                        (budget.belonging || 'joint') === 'wife' ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400' :
+                        (budget.belonging || 'joint') === 'childcare' ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400' :
+                        (budget.belonging === 'subsidy') ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400' :
+                        ((budget.belonging || 'joint') === 'income') ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400' :
+                        'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400'
                       }`}>
                         {
                           (budget.belonging || 'joint') === 'my' ? '我的個人' :
@@ -9009,10 +7777,10 @@ const BudgetPage = ({ user, setDeleteTarget }: { user: User; setDeleteTarget: (t
                       </span>
                     )}
                   </td>
-                  <td className="px-3 py-1.5 text-center">
+                  <td className="px-3 py-2 text-center">
                     {isEditing ? (
                       <select 
-                        className="p-1 border border-indigo-200 rounded text-[10px] outline-none" 
+                        className="p-1 border border-indigo-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded text-[11px] outline-none" 
                         value={editingData.frequency ?? budget.frequency}
                         onChange={e => setEditingData({...editingData, frequency: e.target.value as any})}
                       >
@@ -9021,16 +7789,16 @@ const BudgetPage = ({ user, setDeleteTarget }: { user: User; setDeleteTarget: (t
                          <option value="quarterly">每季</option>
                       </select>
                     ) : (
-                      <span className={`text-[9px] font-bold px-2 py-0.5 rounded-full ${budget.frequency === 'monthly' ? 'bg-blue-50 text-blue-600' : 'bg-slate-100 text-slate-600'}`}>
+                      <span className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${budget.frequency === 'monthly' ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}`}>
                         {freqLabels[budget.frequency || 'annually']}
                       </span>
                     )}
                   </td>
-                  <td className="px-3 py-1.5 text-right font-mono text-slate-600 text-xs font-medium">
+                  <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-600 dark:text-slate-300 text-xs font-medium">
                     {isEditing ? (
                       <input 
                         type="number" 
-                        className="w-24 bg-white border border-indigo-200 rounded p-1 text-right text-xs" 
+                        className="w-24 bg-white dark:bg-slate-800 border border-indigo-200 dark:border-slate-700 rounded p-1 text-right text-xs tabular-nums" 
                         value={editingData.allocated ?? budget.allocated} 
                         onChange={e => setEditingData({...editingData, allocated: Number(e.target.value)})}
                       />
@@ -9038,14 +7806,14 @@ const BudgetPage = ({ user, setDeleteTarget }: { user: User; setDeleteTarget: (t
                       `$${(budget.allocated || 0).toLocaleString()}`
                     )}
                   </td>
-                  <td className="px-3 py-1.5 text-right font-mono font-bold text-indigo-600 text-xs">
+                  <td className="px-3 py-2 text-right font-mono tabular-nums font-bold text-indigo-600 dark:text-indigo-400 text-xs">
                     ${(yearlyEquiv || 0).toLocaleString()}
                   </td>
-                  <td className="px-3 py-1.5 text-right font-mono text-slate-900 font-bold text-xs">
+                  <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100 font-bold text-xs">
                     {isEditing ? (
                       <input 
                         type="number" 
-                        className="w-24 bg-white border border-indigo-200 rounded p-1 text-right text-xs" 
+                        className="w-24 bg-white dark:bg-slate-800 border border-indigo-200 dark:border-slate-700 rounded p-1 text-right text-xs tabular-nums" 
                         value={editingData.spent ?? budget.spent} 
                         onChange={e => setEditingData({...editingData, spent: Number(e.target.value)})}
                       />
@@ -9053,19 +7821,19 @@ const BudgetPage = ({ user, setDeleteTarget }: { user: User; setDeleteTarget: (t
                       budget.isPaid ? `$${(budget.allocated || 0).toLocaleString()}` : `$${(budget.spent || 0).toLocaleString()}`
                     )}
                   </td>
-                  <td className="px-3 py-1.5 text-center">
-                    <button onClick={() => togglePaid(budget)} className={`p-1 rounded-lg transition-all ${budget.isPaid ? 'text-emerald-600 bg-emerald-100' : 'text-slate-300 bg-slate-50 hover:text-emerald-500'}`}>
+                  <td className="px-3 py-2 text-center">
+                    <button onClick={() => togglePaid(budget)} className={`p-1.5 rounded-lg transition-all ${budget.isPaid ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-100 dark:bg-emerald-950/60' : 'text-slate-300 dark:text-slate-600 bg-slate-50 dark:bg-slate-800 hover:text-emerald-500'}`}>
                       <CheckCircle2 size={16} />
                     </button>
                   </td>
-                  <td className="px-3 py-1.5 text-center">
+                  <td className="px-3 py-2 text-center">
                     <div className="flex items-center justify-center gap-1">
                       {isEditing ? (
-                        <button onClick={handleSaveEdit} className="p-1 text-emerald-600 hover:bg-emerald-50 rounded"><Check size={16} /></button>
+                        <button onClick={handleSaveEdit} className="p-1.5 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 rounded"><Check size={16} /></button>
                       ) : (
-                        <button onClick={() => { setEditingId(budget.id); setEditingData(budget); }} className="p-1 text-slate-300 hover:text-indigo-600 opacity-0 group-hover:opacity-100 transition-opacity"><Edit2 size={14} /></button>
+                        <button onClick={() => { setEditingId(budget.id); setEditingData(budget); }} className="p-1.5 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 md:opacity-0 md:group-hover:opacity-100 transition-opacity"><Edit2 size={14} /></button>
                       )}
-                      <button onClick={() => handleDelete(budget.id, budget.category)} className="p-1 text-slate-300 hover:text-rose-500 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <button onClick={() => handleDelete(budget.id, budget.category)} className="p-1.5 text-slate-400 hover:text-rose-500 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
                         <Trash2 size={16} />
                       </button>
                     </div>
@@ -9074,28 +7842,19 @@ const BudgetPage = ({ user, setDeleteTarget }: { user: User; setDeleteTarget: (t
               );
             })}
           </Reorder.Group>
-          {sectionItems.length > 0 && (() => {
-            const getVal = (b: any) => (section.id === 'childcare' && b.belonging === 'subsidy') ? -b.allocated : b.allocated;
-            const getSpent = (b: any) => (section.id === 'childcare' && b.belonging === 'subsidy') ? -b.spent : b.spent;
-
-            const secYearlyTotal = sectionItems.filter(b => b.frequency !== 'monthly').reduce((sum, b) => sum + getVal(b), 0);
-            const secMonthlyTotal = sectionItems.filter(b => b.frequency === 'monthly').reduce((sum, b) => sum + getVal(b), 0);
-            const secYearlyEquivalentTotal = secYearlyTotal + (secMonthlyTotal * 12);
-            const secTotalSpent = sectionItems.reduce((sum, b) => sum + (b.frequency === 'monthly' ? (getSpent(b) * 12) : getSpent(b)), 0);
-            return (
-              <tfoot className="bg-slate-50/80 font-bold border-t-2 border-slate-200">
+          {sectionItems.length > 0 && (
+              <tfoot className="bg-slate-50/80 dark:bg-slate-800/50 font-bold border-t-2 border-slate-200 dark:border-slate-700">
                <tr>
-                 <td colSpan={3} className="p-4 text-right text-slate-500">
+                 <td colSpan={3} className="p-4 text-right text-slate-500 dark:text-slate-400">
                    {section.id === 'childcare' ? '淨支出小計 (扣除補助):' : '小計 (年度等值):'}
                  </td>
-                 <td className="p-4 text-right font-bold text-slate-900">${Math.floor(secYearlyTotal + secMonthlyTotal).toLocaleString()}</td>
-                 <td className="p-4 text-right text-indigo-700 text-lg">${Math.floor(secYearlyEquivalentTotal).toLocaleString()}</td>
-                 <td className="p-4 text-right text-slate-700">${Math.floor(secTotalSpent).toLocaleString()}</td>
+                 <td className="p-4 text-right font-bold text-slate-900 dark:text-slate-100 tabular-nums">${Math.floor(secYearlyTotal + secMonthlyTotal).toLocaleString()}</td>
+                 <td className="p-4 text-right text-indigo-700 dark:text-indigo-400 text-lg tabular-nums">${Math.floor(secYearlyEquivalentTotal).toLocaleString()}</td>
+                 <td className="p-4 text-right text-slate-700 dark:text-slate-300 tabular-nums">${Math.floor(secTotalSpent).toLocaleString()}</td>
                  <td colSpan={2} />
                </tr>
             </tfoot>
-            );
-          })()}
+          )}
         </table>
             </div>
           );
@@ -9110,39 +7869,17 @@ const BudgetPage = ({ user, setDeleteTarget }: { user: User; setDeleteTarget: (t
           budgets={budgets}
           currentStats={stats}
         />
+      ) : activeSubTab === 'child-planner' ? (
+        <ChildcarePlanner 
+          user={user}
+          userAvgMonthlyIncome={stats.avgMonthlyIncome || 0}
+          userMonthlyExpense={stats.monthlyExpense || 0}
+        />
+      ) : activeSubTab === 'ivf' ? (
+        <IvfExpenses user={user} setDeleteTarget={setDeleteTarget} />
       ) : (
         <div className="space-y-8">
-          <div className="flex bg-slate-100 p-1 rounded-xl w-fit">
-            <button
-              onClick={() => setChildSubTab('planner')}
-              className={`px-4 py-2 rounded-lg text-sm font-bold transition-all ${childSubTab === 'planner' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
-            >
-              育兒現金流規劃
-            </button>
-            <button
-              onClick={() => setChildSubTab('tracker')}
-              className={`px-4 py-2 rounded-lg text-sm font-bold transition-all ${childSubTab === 'tracker' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
-            >
-              年度記帳與預算
-            </button>
-            <button
-              onClick={() => setChildSubTab('ivf')}
-              className={`px-4 py-2 rounded-lg text-sm font-bold transition-all ${childSubTab === 'ivf' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
-            >
-              試管嬰兒支出費用
-            </button>
-          </div>
-
-          {childSubTab === 'planner' ? (
-            <ChildcarePlanner 
-              user={user}
-              userAvgMonthlyIncome={stats.avgMonthlyIncome || 0}
-              userMonthlyExpense={stats.monthlyExpense || 0}
-            />
-          ) : childSubTab === 'ivf' ? (
-            <IvfExpenses user={user} setDeleteTarget={setDeleteTarget} />
-          ) : (
-            <div className="space-y-8">
+          <div className="space-y-8">
               {/* 育兒核心數據概況 */}
               <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm min-w-0">
@@ -9189,32 +7926,29 @@ const BudgetPage = ({ user, setDeleteTarget }: { user: User; setDeleteTarget: (t
             </div>
           </div>
 
-          <div className="flex justify-between items-center bg-slate-900 text-white p-6 rounded-2xl shadow-xl">
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-slate-900 dark:bg-slate-800/90 text-white p-6 rounded-2xl shadow-xl">
             <div>
-              <h3 className="text-lg font-black flex items-center gap-2">
-                <span className="w-2 h-2 bg-indigo-400 rounded-full animate-pulse"></span>
-                育兒預算規劃與實績管理
-              </h3>
+              <h3 className="text-lg font-black">育兒預算規劃與實績管理</h3>
               <p className="text-xs text-slate-400 mt-1">規劃年度專款專用，確保育兒資金無虞</p>
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <button 
                 onClick={() => setAiChatOpen(true)}
-                className="flex items-center gap-2 bg-indigo-500 text-white px-4 py-2.5 rounded-xl hover:bg-indigo-400 transition-all font-bold shadow-sm"
+                className="flex items-center gap-2 bg-indigo-500 text-white px-4 py-2.5 rounded-xl hover:bg-indigo-400 transition-all font-bold shadow-sm text-sm"
               >
                 <Sparkles size={18} /> AI 諮詢
               </button>
               <button 
                 onClick={() => setShowInspector(!showInspector)}
-                className={`flex items-center gap-2 px-4 py-2.5 rounded-xl transition-all font-bold shadow-sm ${showInspector ? 'bg-white text-slate-900' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
+                className={`flex items-center gap-2 px-4 py-2.5 rounded-xl transition-all font-bold shadow-sm text-sm ${showInspector ? 'bg-white text-slate-900' : 'bg-slate-800 dark:bg-slate-700 text-slate-300 hover:bg-slate-700'}`}
               >
                 <Search size={18} /> 補助分析器
               </button>
               <button 
                 onClick={() => setIsAddingChild(true)}
-                className="flex items-center gap-2 bg-white text-slate-900 px-6 py-2.5 rounded-xl hover:bg-slate-100 transition-all font-bold shadow-sm"
+                className="flex items-center gap-2 bg-white text-slate-900 px-5 py-2.5 rounded-xl hover:bg-slate-100 transition-all font-bold shadow-sm text-sm"
               >
-                <Plus size={20} /> 新增收支項目
+                <Plus size={18} /> 新增收支項目
               </button>
             </div>
           </div>
@@ -9480,7 +8214,6 @@ const BudgetPage = ({ user, setDeleteTarget }: { user: User; setDeleteTarget: (t
             </div>
           </div>
         </div>
-      )}
       </div>
       )}
 
@@ -10220,11 +8953,35 @@ const RetirementPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>('dashboard');
-  const [activeTheme, setActiveTheme] = useState<'neo' | 'midnight' | 'minimalist'>('neo');
+  const [activeTheme, setActiveTheme] = useState<'light' | 'dark'>(() => {
+    try {
+      return localStorage.getItem('app-theme') === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
   const [windowWidth, setWindowWidth] = useState(window.innerWidth);
-  const [isSidebarOpen, setIsSidebarOpen] = useState(window.innerWidth >= 768);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(window.innerWidth >= 1280);
   const [user, setUser] = useState<any>({ uid: 'default-user', email: 'guest@example.com' });
   const [loading, setLoading] = useState(false);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToastMsg(null), 2600);
+  };
+
+  // Sync Tailwind dark class on <html>
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', activeTheme === 'dark');
+    try {
+      localStorage.setItem('app-theme', activeTheme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [activeTheme]);
 
   // Handle direct page navigation from URL
   useEffect(() => {
@@ -10235,19 +8992,20 @@ export default function App() {
     }
   }, []);
 
-  // Handle window resize for sidebar
+  // Handle window resize for responsive sidebar (xl >= 1280px pinned, tablet & mobile slide-over)
   useEffect(() => {
     const handleResize = () => {
-      setWindowWidth(window.innerWidth);
-      if (window.innerWidth < 768 && isSidebarOpen) {
+      const w = window.innerWidth;
+      setWindowWidth(w);
+      if (w < 1280) {
         setIsSidebarOpen(false);
-      } else if (window.innerWidth >= 768 && !isSidebarOpen) {
+      } else {
         setIsSidebarOpen(true);
       }
     };
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
-  }, [isSidebarOpen]);
+  }, []);
 
   const [loginForm, setLoginForm] = useState({ email: '', password: '' });
   const [loginError, setLoginError] = useState('');
@@ -10259,45 +9017,34 @@ export default function App() {
   const [summary, setSummary] = useState({ banks: 0, stocks: 0, funds: 0, debt: 0, loans: 0, stockBreakdown: { total: 0, firstrade: 0, cathay: 0 } });
   const [deleteTarget, setDeleteTarget] = useState<{ type: string, id: string, name: string } | null>(null);
 
-  const themes = {
-    neo: {
-      bg: 'bg-slate-50',
-      sidebar: 'bg-white border-slate-200',
-      content: 'bg-white/90 border border-white shadow-sm rounded-[2.5rem]',
-      accent: 'indigo-600',
-      text: 'text-slate-800'
-    },
-    midnight: {
-      bg: 'bg-slate-950',
-      sidebar: 'bg-slate-900 border-slate-800',
-      content: 'bg-slate-900 border border-slate-800 shadow-2xl rounded-3xl',
-      accent: 'violet-500',
-      text: 'text-slate-100'
-    },
-    minimalist: {
-      bg: 'bg-[#fcfaf7]',
-      sidebar: 'bg-white border-orange-100',
-      content: 'bg-white border border-orange-50 shadow-sm rounded-xl',
-      accent: 'amber-600',
-      text: 'text-slate-900'
-    }
-  };
-
-  const currentTheme = themes[activeTheme];
+  const isDark = activeTheme === 'dark';
+  const currentTheme = isDark
+    ? {
+        bg: 'bg-slate-950',
+        sidebar: 'bg-slate-900 border-r border-slate-800',
+        content: 'bg-slate-900/95 border border-slate-800 shadow-2xl rounded-3xl',
+        text: 'text-slate-100'
+      }
+    : {
+        bg: 'bg-slate-50',
+        sidebar: 'bg-white border-r border-slate-200',
+        content: 'bg-white border border-slate-200/80 shadow-sm rounded-3xl',
+        text: 'text-slate-800'
+      };
 
   // Custom Modal Component
   const ConfirmationModal = ({ isOpen, onClose, onConfirm, message }: { isOpen: boolean, onClose: () => void, onConfirm: () => void, message: string }) => {
     if (!isOpen) return null;
     return (
-      <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-[9999] flex items-center justify-center p-4">
-        <div className="bg-white rounded-3xl w-full max-w-sm p-6 shadow-2xl text-center">
-          <div className="w-14 h-14 bg-rose-100 text-rose-600 rounded-full flex items-center justify-center mx-auto mb-4">
+      <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[9999] flex items-center justify-center p-4">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-sm p-6 shadow-2xl text-center">
+          <div className="w-14 h-14 bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 rounded-full flex items-center justify-center mx-auto mb-4">
             <AlertCircle size={24} />
           </div>
-          <h3 className="text-lg font-bold text-slate-800 mb-2">確認刪除</h3>
-          <p className="text-slate-600 mb-6">{message}</p>
+          <h3 className="text-lg font-bold text-slate-800 dark:text-slate-100 mb-2">確認刪除</h3>
+          <p className="text-slate-600 dark:text-slate-300 text-sm whitespace-pre-line mb-6">{message}</p>
           <div className="flex gap-3">
-            <button onClick={onClose} className="flex-1 py-3 px-4 bg-slate-100 text-slate-600 font-bold rounded-xl hover:bg-slate-200">取消</button>
+            <button onClick={onClose} className="flex-1 py-3 px-4 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold rounded-xl hover:bg-slate-200 dark:hover:bg-slate-700">取消</button>
             <button 
               onClick={async () => {
                 await onConfirm();
@@ -10426,15 +9173,6 @@ export default function App() {
     testConnection();
   }, []);
 
-  const [isApiKeyModalOpen, setIsApiKeyModalOpen] = useState(false);
-  const [apiKeyInput, setApiKeyInput] = useState('');
-
-  const saveApiKey = () => {
-    localStorage.setItem('GEMINI_API_KEY', apiKeyInput);
-    setIsApiKeyModalOpen(false);
-    alert('API Key 已儲存');
-  };
-
   const handleEmailLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoginLoading(true);
@@ -10443,6 +9181,7 @@ export default function App() {
       await signInWithEmailAndPassword(auth, loginForm.email, loginForm.password);
       setShowLoginModal(false);
       setLoginForm({ email: '', password: '' });
+      showToast('登入成功');
     } catch (error: any) {
       console.error('Email Login Error:', error);
       let msg = '登入失敗，請檢查帳號密碼。';
@@ -10461,6 +9200,7 @@ export default function App() {
       const provider = new GoogleAuthProvider();
       await signInWithPopup(auth, provider);
       setShowLoginModal(false);
+      showToast('Google 帳號登入成功');
     } catch (error: any) {
       console.error('Google Login Error:', error);
       setLoginError('Google 登入未完成或被瀏覽器阻擋，您可直接以預覽模式使用系統。');
@@ -10492,64 +9232,28 @@ export default function App() {
             animate={{ opacity: 1, y: 0 }}
             className="text-center space-y-8 max-w-xl w-full"
           >
-            <div className="w-24 h-24 bg-indigo-600 text-white rounded-[2rem] flex items-center justify-center mx-auto shadow-2xl shadow-indigo-200">
+            <div className="w-24 h-24 bg-indigo-600 text-white rounded-[2rem] flex items-center justify-center mx-auto shadow-2xl shadow-indigo-500/20">
               <Calculator size={48} />
             </div>
             <div className="space-y-4">
-              <h1 className="text-4xl md:text-5xl font-black text-slate-800 tracking-tight">財務規劃系統</h1>
-              <p className="text-slate-500 text-base md:text-lg">職涯與家庭財務管理工具，整合薪資、家庭與育兒預算、股票、基金、銀行及退休規劃。</p>
+              <h1 className="text-4xl md:text-5xl font-black text-slate-800 dark:text-slate-100 tracking-tight">財務規劃系統</h1>
+              <p className="text-slate-500 dark:text-slate-400 text-base md:text-lg">職涯與家庭財務管理工具，整合薪資、家庭與育兒預算、保險、股票、基金、銀行及退休規劃。</p>
             </div>
             <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-4">
               <button 
                 onClick={handleLogin}
-                className="w-full sm:w-auto bg-indigo-600 text-white px-8 py-4 rounded-2xl font-black text-lg shadow-xl shadow-indigo-100 hover:bg-indigo-700 hover:shadow-indigo-200 transition-all active:scale-95 flex items-center justify-center gap-3"
+                className="w-full sm:w-auto bg-indigo-600 text-white px-8 py-4 rounded-2xl font-black text-lg shadow-xl shadow-indigo-500/20 hover:bg-indigo-700 transition-all active:scale-95 flex items-center justify-center gap-3"
               >
                 <LogIn size={22} />
                 立即登入系統
               </button>
               <button 
                 onClick={() => setIsGuestPreview(true)}
-                className="w-full sm:w-auto bg-white text-indigo-600 border-2 border-indigo-200 px-8 py-4 rounded-2xl font-black text-lg shadow-sm hover:bg-indigo-50 transition-all active:scale-95 flex items-center justify-center gap-3"
+                className="w-full sm:w-auto bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 border-2 border-indigo-200 dark:border-slate-700 px-8 py-4 rounded-2xl font-black text-lg shadow-sm hover:bg-indigo-50 dark:hover:bg-slate-700 transition-all active:scale-95 flex items-center justify-center gap-3"
               >
                 <LayoutDashboard size={22} />
                 免登入直接進入系統畫面
               </button>
-            </div>
-            <div className="pt-4">
-              <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-3">快速進入功能模組</p>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                {[
-                  { id: 'dashboard', label: '資產總覽' },
-                  { id: 'budget', label: '預算及育兒規劃' },
-                  { id: 'salary', label: '薪資記錄' },
-                  { id: 'stocks', label: '股票與基金' }
-                ].map((item) => (
-                  <button
-                    key={item.id}
-                    onClick={() => {
-                      setActiveTab(item.id as TabId);
-                      setIsGuestPreview(true);
-                    }}
-                    className="p-3 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 hover:border-indigo-300 hover:text-indigo-600 hover:bg-indigo-50/40 transition-all shadow-sm"
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="pt-8 grid grid-cols-3 gap-4 text-slate-400">
-              <div className="space-y-2">
-                <div className="w-10 h-10 bg-white rounded-full flex items-center justify-center mx-auto shadow-sm"><ShieldCheck size={20} /></div>
-                <p className="text-[10px] font-bold uppercase tracking-widest">安全加密</p>
-              </div>
-              <div className="space-y-2">
-                <div className="w-10 h-10 bg-white rounded-full flex items-center justify-center mx-auto shadow-sm"><BarChart3 size={20} /></div>
-                <p className="text-[10px] font-bold uppercase tracking-widest">數據分析</p>
-              </div>
-              <div className="space-y-2">
-                <div className="w-10 h-10 bg-white rounded-full flex items-center justify-center mx-auto shadow-sm"><Coffee size={20} /></div>
-                <p className="text-[10px] font-bold uppercase tracking-widest">自動化規劃</p>
-              </div>
             </div>
           </motion.div>
         </div>
@@ -10563,8 +9267,8 @@ export default function App() {
       case 'credit-cards': return <CreditCardPage {...pageProps} />;
       case 'banks': return <BankPage {...pageProps} />;
       case 'stocks': return <StockPage {...pageProps} />;
-      case 'insurance': return <InsurancePage {...pageProps} />;
-      case 'budget': return <BudgetPage {...pageProps} />;
+      case 'insurance': return <InsurancePage {...pageProps} showToast={showToast} />;
+      case 'budget': return <BudgetPage {...pageProps} showToast={showToast} />;
       case 'tax': return <TaxPage {...pageProps} />;
       case 'retirement': return <RetirementPage {...pageProps} />;
       default: return <DashboardPage user={user} summary={summary} />;
@@ -10573,7 +9277,7 @@ export default function App() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950">
         <motion.div 
           animate={{ rotate: 360 }}
           transition={{ repeat: Infinity, duration: 1, ease: "linear" }}
@@ -10583,12 +9287,29 @@ export default function App() {
     );
   }
 
+  const isOverlayBreakpoint = windowWidth < 1280;
+  const mobilePrimaryTabs: TabId[] = ['dashboard', 'budget', 'insurance', 'stocks'];
+  const tabIconsMap: Record<string, any> = {
+    LayoutDashboard,
+    Wallet,
+    CreditCard: CreditCardIcon,
+    Building2,
+    TrendingUp,
+    BarChart3,
+    PieChart,
+    FileText,
+    ShieldCheck,
+    FileSearch,
+    Coffee,
+    Heart
+  };
+
   return (
     <ErrorBoundary>
-      <div className="min-h-screen md:h-screen bg-slate-50 flex flex-col md:flex-row overflow-x-hidden md:overflow-hidden relative">
-        {/* Mobile Sidebar Overlay */}
+      <div className={`min-h-screen xl:h-screen ${currentTheme.bg} flex flex-col xl:flex-row overflow-x-hidden xl:overflow-hidden relative transition-colors duration-300`}>
+        {/* Mobile & Tablet Sidebar Overlay (< 1280px) */}
         <AnimatePresence>
-          {isSidebarOpen && windowWidth < 768 && (
+          {isSidebarOpen && isOverlayBreakpoint && (
             <motion.div 
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -10604,66 +9325,58 @@ export default function App() {
           <motion.aside 
           initial={false}
           animate={{ 
-            x: windowWidth < 768 && !isSidebarOpen ? '-100%' : 0,
-            width: windowWidth < 768 ? '280px' : (isSidebarOpen ? '256px' : '0px'),
-            padding: isSidebarOpen || windowWidth < 768 ? '24px' : '0px',
-            opacity: isSidebarOpen || windowWidth < 768 ? 1 : 0
+            x: isOverlayBreakpoint && !isSidebarOpen ? '-100%' : 0,
+            width: isOverlayBreakpoint ? '280px' : (isSidebarOpen ? '256px' : '0px'),
+            padding: isSidebarOpen || isOverlayBreakpoint ? '20px' : '0px',
+            opacity: isSidebarOpen || isOverlayBreakpoint ? 1 : 0
           }}
-          transition={{ type: "spring", stiffness: 300, damping: 30 }}
-          className={`${currentTheme.sidebar} flex flex-col gap-4 flex-shrink-0 overflow-hidden z-[60] fixed inset-y-0 left-0 md:relative md:inset-auto transition-colors duration-500`}
+          transition={{ type: "spring", stiffness: 320, damping: 32 }}
+          className={`${currentTheme.sidebar} flex flex-col gap-4 flex-shrink-0 overflow-hidden z-[60] fixed inset-y-0 left-0 xl:relative xl:inset-auto transition-colors duration-300 no-print`}
         >
-          <div className="flex items-center justify-between gap-3 pt-2">
+          <div className="flex items-center justify-between gap-3 pt-1">
             <div className="flex items-center gap-3 overflow-hidden">
-              <div className={`w-10 h-10 ${activeTheme === 'midnight' ? 'bg-violet-600' : 'bg-indigo-600'} rounded-xl flex items-center justify-center text-white shadow-lg flex-shrink-0 transition-colors`}>
-                <Calculator size={24} />
+              <div className="w-10 h-10 bg-indigo-600 rounded-xl flex items-center justify-center text-white shadow-lg flex-shrink-0">
+                <Calculator size={22} />
               </div>
-              <h1 className={`text-xl font-bold ${currentTheme.text} leading-tight whitespace-nowrap`}>
-                財務規劃<br/><span className={activeTheme === 'midnight' ? 'text-violet-400' : 'text-indigo-600'}>系統</span>
+              <h1 className={`text-lg font-bold ${currentTheme.text} leading-tight whitespace-nowrap`}>
+                家庭財務<span className="text-indigo-600 dark:text-indigo-400 block text-sm">規劃系統</span>
               </h1>
             </div>
             <button 
               onClick={() => setIsSidebarOpen(false)}
-              className={`p-2 ${activeTheme === 'midnight' ? 'text-slate-500 hover:text-violet-400' : 'text-slate-400 hover:text-indigo-600 hover:bg-indigo-50'} rounded-lg transition-colors flex-shrink-0`}
-              title="隱藏側邊欄"
+              className="p-2 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-slate-800 rounded-lg transition-colors flex-shrink-0"
+              title="收合側邊欄"
             >
               <PanelLeftClose size={20} />
             </button>
           </div>
 
-          <div className={`p-4 ${activeTheme === 'midnight' ? 'bg-slate-800 border-slate-700' : 'bg-indigo-50/50 border-indigo-100/50'} rounded-2xl border space-y-3 min-w-[200px] transition-colors`}>
+          <div className="p-4 bg-indigo-50/60 dark:bg-slate-800/80 border-indigo-100/70 dark:border-slate-700 rounded-2xl border space-y-3 min-w-[200px]">
+            <div>
+              <p className="text-[11px] font-bold text-indigo-500 dark:text-indigo-400 uppercase tracking-wider">目前淨資產</p>
+              <p className="text-xl font-black text-indigo-700 dark:text-indigo-300 tabular-nums">
+                ${Math.round(summary.banks + summary.stocks + summary.funds - (summary.debt + summary.loans)).toLocaleString()}
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2 text-[11px]">
               <div>
-                <p className={`text-[10px] font-bold ${activeTheme === 'midnight' ? 'text-slate-500' : 'text-indigo-400'} uppercase tracking-widest`}>目前淨資產</p>
-                <p className={`text-xl font-black ${activeTheme === 'midnight' ? 'text-violet-400 font-mono tracking-tighter' : 'text-indigo-700'}`}>${Math.round(summary.banks + summary.stocks + summary.funds - (summary.debt + summary.loans)).toLocaleString()}</p>
+                <p className="text-slate-400 font-bold text-[10px]">存款/投資</p>
+                <p className="font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                  ${Math.round(summary.banks + summary.stocks + summary.funds).toLocaleString()}
+                </p>
               </div>
-              <div className="grid grid-cols-2 gap-2 text-[10px]">
-                <div>
-                  <p className="text-slate-400 font-bold text-[9px]">存款/投資</p>
-                  <p className={`font-bold ${activeTheme === 'midnight' ? 'text-emerald-400' : 'text-emerald-600'}`}>${Math.round(summary.banks + summary.stocks + summary.funds).toLocaleString()}</p>
-                </div>
-                <div>
-                  <p className="text-slate-400 font-bold text-[9px]">總負債</p>
-                  <p className={`font-bold ${activeTheme === 'midnight' ? 'text-rose-400' : 'text-rose-500'}`}>${Math.round(summary.debt + summary.loans).toLocaleString()}</p>
-                </div>
+              <div>
+                <p className="text-slate-400 font-bold text-[10px]">總負債</p>
+                <p className="font-bold text-rose-500 dark:text-rose-400 tabular-nums">
+                  ${Math.round(summary.debt + summary.loans).toLocaleString()}
+                </p>
               </div>
             </div>
+          </div>
           
-          <nav className="flex-1 min-h-0 flex flex-col gap-1 overflow-y-auto pr-2 pb-2">
+          <nav className="flex-1 min-h-0 flex flex-col gap-1 overflow-y-auto pr-1 pb-2">
             {TABS.map((tab) => {
-              const Icon = {
-                LayoutDashboard,
-                Wallet,
-                CreditCard: CreditCardIcon,
-                Building2,
-                TrendingUp,
-                BarChart3,
-                PieChart,
-                FileText,
-                ShieldCheck,
-                FileSearch,
-                Coffee,
-                Heart
-              }[tab.icon as string];
-
+              const Icon = tabIconsMap[tab.icon as string];
               const isActive = activeTab === tab.id;
 
               return (
@@ -10671,12 +9384,12 @@ export default function App() {
                   key={tab.id}
                   onClick={() => {
                     setActiveTab(tab.id as TabId);
-                    if (window.innerWidth < 768) setIsSidebarOpen(false);
+                    if (window.innerWidth < 1280) setIsSidebarOpen(false);
                   }}
-                  className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 ${
+                  className={`flex items-center gap-3 px-3.5 py-3 rounded-xl transition-all duration-150 ${
                     isActive 
-                      ? `${activeTheme === 'midnight' ? 'bg-violet-600 text-white shadow-lg shadow-violet-500/20' : 'bg-indigo-50 text-indigo-600 shadow-sm'} font-semibold` 
-                      : `${activeTheme === 'midnight' ? 'text-slate-500 hover:bg-slate-800 hover:text-slate-300' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-700'}`
+                      ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 font-semibold shadow-sm' 
+                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100/80 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-200'
                   }`}
                 >
                   {Icon && <Icon size={20} />}
@@ -10686,29 +9399,24 @@ export default function App() {
             })}
           </nav>
 
-          <div className="mt-auto space-y-2 min-w-[200px] shrink-0 pt-2">
-            <div className={`p-4 ${activeTheme === 'midnight' ? 'bg-slate-800 border-slate-700' : 'bg-slate-50 border-slate-100'} rounded-xl border`}>
-              <p className="text-xs text-slate-400 font-medium uppercase tracking-wider mb-1">目前身份</p>
+          <div className="mt-auto space-y-2 min-w-[200px] shrink-0 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <div className="p-3.5 bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700 rounded-xl">
+              <p className="text-[11px] text-slate-400 font-medium mb-1">目前身份</p>
               <div className="flex items-center justify-between gap-2 overflow-hidden">
-                <p className={`text-sm font-semibold truncate ${currentTheme.text}`}>{user.email || '訪客'}</p>
-                {user.email !== 'guest@example.com' ? (
-                  <button onClick={() => signOut(auth)} className="text-slate-400 hover:text-rose-500 transition-colors" title="登出">
+                <p className={`text-sm font-semibold truncate ${currentTheme.text}`}>
+                  {isGuest ? '訪客預覽模式' : user.email}
+                </p>
+                {!isGuest ? (
+                  <button onClick={() => signOut(auth)} className="text-slate-400 hover:text-rose-500 transition-colors p-1" title="登出">
                     <LogOut size={16} />
                   </button>
                 ) : (
-                  <button onClick={handleLogin} className={`text-${activeTheme === 'midnight' ? 'violet-400' : 'indigo-600'} hover:opacity-80 transition-all`} title="登入">
+                  <button onClick={handleLogin} className="text-indigo-600 dark:text-indigo-400 hover:opacity-80 transition-all p-1" title="登入">
                     <LogIn size={16} />
                   </button>
                 )}
               </div>
             </div>
-            <button 
-              onClick={() => setIsApiKeyModalOpen(true)}
-              className={`w-full flex items-center gap-3 px-4 py-3 ${activeTheme === 'midnight' ? 'text-slate-400 hover:bg-slate-800' : 'text-slate-500 hover:bg-slate-50'} rounded-xl transition-all font-medium`}
-            >
-              <Settings size={20} />
-              設定 API Key
-            </button>
           </div>
         </motion.aside>
       )}
@@ -10719,42 +9427,47 @@ export default function App() {
             <motion.div 
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
-              className="bg-white rounded-3xl p-8 w-full max-w-sm shadow-2xl space-y-5"
+              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-8 w-full max-w-sm shadow-2xl space-y-5"
             >
-              <div className="text-center space-y-2">
-                <div className="w-16 h-16 bg-indigo-50 text-indigo-600 rounded-full flex items-center justify-center mx-auto shadow-inner">
-                  <ShieldCheck size={32} />
+              <div className="flex justify-end -mt-2 -mr-2">
+                <button onClick={() => setShowLoginModal(false)} className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg">
+                  <X size={18} />
+                </button>
+              </div>
+              <div className="text-center space-y-2 -mt-4">
+                <div className="w-14 h-14 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 rounded-full flex items-center justify-center mx-auto">
+                  <ShieldCheck size={28} />
                 </div>
-                <h3 className="text-2xl font-bold text-slate-800">系統登入</h3>
-                <p className="text-slate-500 text-sm">請輸入帳號密碼或使用訪客預覽模式</p>
+                <h3 className="text-xl font-bold text-slate-800 dark:text-slate-100">系統登入</h3>
+                <p className="text-slate-500 dark:text-slate-400 text-xs">登入雲端帳號以同步您的家庭財務與保單紀錄</p>
               </div>
 
               {loginError && (
-                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs font-bold text-rose-600 text-center">
+                <div className="p-3 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 text-center">
                   {loginError}
                 </div>
               )}
 
               <form onSubmit={handleEmailLogin} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-1 ml-1">電子郵件 / 帳號</label>
+                  <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1 ml-1">電子郵件 / 帳號</label>
                   <input 
                     type="email" 
                     required
                     value={loginForm.email}
                     onChange={(e) => setLoginForm({...loginForm, email: e.target.value})}
-                    className="w-full p-4 bg-slate-50 border border-slate-100 rounded-2xl focus:bg-white focus:border-indigo-500 transition-all outline-none"
+                    className="w-full p-3.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-2xl focus:bg-white dark:focus:bg-slate-900 focus:border-indigo-500 transition-all outline-none text-sm"
                     placeholder="example@gmail.com"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-1 ml-1">安全密碼</label>
+                  <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1 ml-1">安全密碼</label>
                   <input 
                     type="password" 
                     required
                     value={loginForm.password}
                     onChange={(e) => setLoginForm({...loginForm, password: e.target.value})}
-                    className="w-full p-4 bg-slate-50 border border-slate-100 rounded-2xl focus:bg-white focus:border-indigo-500 transition-all outline-none"
+                    className="w-full p-3.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-2xl focus:bg-white dark:focus:bg-slate-900 focus:border-indigo-500 transition-all outline-none text-sm"
                     placeholder="輸入密碼"
                   />
                 </div>
@@ -10762,16 +9475,16 @@ export default function App() {
                   <button 
                     type="submit" 
                     disabled={isLoginLoading}
-                    className="w-full bg-indigo-600 text-white py-3.5 rounded-2xl font-bold shadow-lg shadow-indigo-100 hover:bg-indigo-700 hover:shadow-indigo-200 transition-all active:scale-95 flex items-center justify-center gap-2"
+                    className="w-full bg-indigo-600 text-white py-3.5 rounded-2xl font-bold shadow-lg shadow-indigo-500/20 hover:bg-indigo-700 transition-all active:scale-95 flex items-center justify-center gap-2 text-sm"
                   >
-                    {isLoginLoading ? <Loader2 className="animate-spin" size={20} /> : <LogIn size={20} />}
+                    {isLoginLoading ? <Loader2 className="animate-spin" size={18} /> : <LogIn size={18} />}
                     帳號密碼登入
                   </button>
                   <button 
                     type="button"
                     disabled={isLoginLoading}
                     onClick={handleGoogleLogin}
-                    className="w-full bg-slate-100 text-slate-700 py-3 rounded-2xl font-bold hover:bg-slate-200 transition-all flex items-center justify-center gap-2 text-sm"
+                    className="w-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 py-3 rounded-2xl font-bold hover:bg-slate-200 dark:hover:bg-slate-700 transition-all flex items-center justify-center gap-2 text-sm"
                   >
                     使用 Google 帳號登入
                   </button>
@@ -10781,36 +9494,13 @@ export default function App() {
                       setIsGuestPreview(true);
                       setShowLoginModal(false);
                     }}
-                    className="w-full bg-indigo-50 text-indigo-600 py-3 rounded-2xl font-bold text-xs hover:bg-indigo-100 transition-all"
+                    className="w-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 py-3 rounded-2xl font-bold text-xs hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition-all"
                   >
-                    免登入直接進入系統 (預覽畫面)
+                    繼續使用預覽模式
                   </button>
                 </div>
               </form>
-              <div className="pt-2 border-t border-slate-100 italic text-[10px] text-slate-400 text-center">
-                ＊未登入狀態下仍可直接預覽與操作系統各項畫面
-              </div>
             </motion.div>
-          </div>
-        )}
-
-        {/* API Key Modal */}
-        {isApiKeyModalOpen && (
-          <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 space-y-4">
-              <h3 className="text-lg font-bold">設定 Gemini API Key</h3>
-              <input 
-                type="password" 
-                value={apiKeyInput} 
-                onChange={(e) => setApiKeyInput(e.target.value)}
-                placeholder="輸入 API Key"
-                className="w-full p-2 border rounded-lg"
-              />
-              <div className="flex gap-2">
-                <button onClick={() => setIsApiKeyModalOpen(false)} className="flex-1 p-2 text-slate-600">取消</button>
-                <button onClick={saveApiKey} className="flex-1 p-2 bg-indigo-600 text-white rounded-lg">儲存</button>
-              </div>
-            </div>
           </div>
         )}
         
@@ -10821,6 +9511,7 @@ export default function App() {
             if (deleteTarget) {
               try {
                 await deleteDoc(doc(db, deleteTarget.type, deleteTarget.id));
+                showToast('已刪除項目');
               } catch (err) {
                 handleFirestoreError(err, OperationType.DELETE, deleteTarget.type);
               }
@@ -10829,150 +9520,120 @@ export default function App() {
           message={`確定要永久刪除此紀錄嗎？\n(${deleteTarget?.name || '未命名'})`}
         />
 
+        {/* Global Toast Feedback */}
+        <AnimatePresence>
+          {toastMsg && (
+            <motion.div
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 16 }}
+              className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-[9999] bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 px-5 py-2.5 rounded-xl shadow-xl text-sm font-bold flex items-center gap-2 no-print"
+            >
+              <CheckCircle2 size={16} className="text-emerald-400 dark:text-emerald-600" />
+              <span>{toastMsg}</span>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         {/* Main Content Area */}
-        <div className={`flex-1 flex flex-col min-w-0 ${currentTheme.bg} relative transition-colors duration-500`}>
-          {/* Header for mobile */}
+        <div className={`flex-1 flex flex-col min-w-0 ${currentTheme.bg} relative transition-colors duration-300`}>
+          {/* Compact Top Bar for Mobile & Tablet (< 1280px) */}
           {activeTab !== 'wife-salary' && (!isGuest || isGuestPreview) && (
-            <header className={`md:hidden ${activeTheme === 'midnight' ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'} px-4 pt-safe pb-3 flex shrink-0 items-center justify-between z-40 transition-colors`}>
-              <div className="flex items-center gap-2 pt-2">
-                <div className={`w-8 h-8 bg-indigo-600 rounded-lg flex items-center justify-center text-white`}>
-                  <Calculator size={18} />
+            <header className="xl:hidden bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 pt-safe pb-3 flex shrink-0 items-center justify-between z-40 transition-colors no-print">
+              <div className="flex items-center gap-2.5 pt-2">
+                <button
+                  onClick={() => setIsSidebarOpen(true)}
+                  className="p-2 -ml-1 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl"
+                  aria-label="開啟功能選單"
+                >
+                  <Menu size={22} />
+                </button>
+                <div className="w-8 h-8 bg-indigo-600 rounded-lg flex items-center justify-center text-white">
+                  <Calculator size={17} />
                 </div>
-                <span className={`font-bold ${currentTheme.text}`}>財務規劃系統</span>
+                <span className={`font-bold text-sm sm:text-base ${currentTheme.text}`}>財務規劃系統</span>
               </div>
-              <div className="flex gap-2">
-                {isGuest && (
+              <div className="flex items-center gap-2 pt-2">
+                <button
+                  onClick={() => setActiveTheme(isDark ? 'light' : 'dark')}
+                  className="p-2.5 text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 rounded-xl hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+                  aria-label={isDark ? '切換至淺色模式' : '切換至深色模式'}
+                >
+                  {isDark ? <Sun size={18} /> : <Moon size={18} />}
+                </button>
+                {isGuest ? (
                   <button 
                     onClick={handleLogin}
-                    className="px-3 py-1.5 text-xs font-bold text-white bg-indigo-600 rounded-lg mt-2 flex items-center gap-1"
+                    className="px-3.5 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl flex items-center gap-1.5"
                   >
                     <LogIn size={14} /> 登入
                   </button>
+                ) : (
+                  <div className="w-9 h-9 bg-indigo-100 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 rounded-xl flex items-center justify-center font-bold text-sm">
+                    {(user.email?.[0] || 'U').toUpperCase()}
+                  </div>
                 )}
-                <button 
-                  onClick={() => setIsApiKeyModalOpen(true)}
-                  className="p-2 text-indigo-600 bg-indigo-50 rounded-lg mt-2"
-                >
-                  <Settings size={20} />
-                </button>
-                <button 
-                  onClick={() => setIsSidebarOpen(true)}
-                  className="p-2 text-indigo-600 bg-indigo-50 rounded-lg mt-2"
-                >
-                  <PanelLeftOpen size={20} />
-                </button>
               </div>
             </header>
           )}
 
+          {/* Desktop Header (>= 1280px) */}
           {activeTab !== 'wife-salary' && (!isGuest || isGuestPreview) && (
-            <header className="hidden md:flex justify-between items-center p-6 pb-0 max-w-7xl mx-auto w-full">
-              <div className="flex items-center gap-4">
+            <header className="hidden xl:flex justify-between items-center px-8 pt-6 pb-2 max-w-7xl mx-auto w-full no-print">
+              <div className="flex items-center gap-3">
                 {!isSidebarOpen && (
                   <button 
                     onClick={() => setIsSidebarOpen(true)}
-                    className={`p-2 ${activeTheme === 'midnight' ? 'text-indigo-400 bg-indigo-500/10 hover:bg-indigo-500/20' : 'text-indigo-600 bg-indigo-50 hover:bg-indigo-100'} rounded-lg transition-colors`}
+                    className="p-2 text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 rounded-xl transition-colors"
                     title="顯示側邊欄"
                   >
                     <PanelLeftOpen size={20} />
                   </button>
                 )}
-                <div className={`flex items-center gap-2 text-xs font-bold uppercase tracking-widest ${activeTheme === 'midnight' ? 'text-slate-500' : 'text-slate-400'}`}>
-                  <span className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse"></span>
-                  {isGuest ? '未登入預覽模式 (雲端資料已載入)' : '雲端同步作業中'}
-                </div>
-                {isGuest && (
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => setActiveTab('budget')}
-                      className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${activeTab === 'budget' ? 'bg-indigo-600 text-white' : 'bg-indigo-50 text-indigo-600 hover:bg-indigo-100'}`}
-                    >
-                      預算及育兒規劃
-                    </button>
-                    <button
-                      onClick={() => setIsGuestPreview(false)}
-                      className="px-3 py-1 rounded-lg text-xs font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 transition-all"
-                    >
-                      切換登入封面
-                    </button>
-                  </div>
-                )}
+                <span className="text-xs font-semibold text-slate-400 dark:text-slate-500">
+                  {isGuest ? '預覽模式 · 雲端資料已同步' : '雲端同步中'}
+                </span>
               </div>
               
-              <div className="flex items-center gap-4">
+              <div className="flex items-center gap-3">
                 <button
-                  onClick={() => setIsApiKeyModalOpen(true)}
-                  className={`p-2 ${activeTheme === 'midnight' ? 'text-indigo-400 bg-indigo-500/10 hover:bg-indigo-500/20' : 'text-indigo-600 bg-indigo-50 hover:bg-indigo-100'} rounded-lg transition-colors`}
-                  title="設定 API Key"
+                  onClick={() => setActiveTheme(isDark ? 'light' : 'dark')}
+                  className="flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-bold transition-colors shadow-sm"
                 >
-                  <Settings size={20} />
+                  {isDark ? <Sun size={15} className="text-amber-400" /> : <Moon size={15} className="text-indigo-600" />}
+                  <span>{isDark ? '淺色介面' : '深色介面'}</span>
                 </button>
-                <div className={`flex p-1 rounded-2xl border ${activeTheme === 'midnight' ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'} shadow-sm`}>
-                  {(['neo', 'midnight', 'minimalist'] as const).map(t => (
-                    <button
-                      key={t}
-                      onClick={() => setActiveTheme(t)}
-                      className={`px-4 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${
-                        activeTheme === t 
-                          ? 'bg-slate-900 text-white shadow-lg' 
-                          : 'text-slate-400 hover:text-slate-600'
-                      }`}
-                    >
-                      {t === 'neo' ? '數位科技' : t === 'midnight' ? '專業深夜' : '極簡紙張'}
-                    </button>
-                  ))}
-                </div>
                 
                 {isGuest ? (
                   <button
                     onClick={handleLogin}
-                    className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-indigo-600 text-white font-bold text-xs shadow-md hover:bg-indigo-700 transition-all"
+                    className="flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 text-white font-bold text-xs shadow-sm hover:bg-indigo-700 transition-all"
                   >
-                    <LogIn size={16} />
+                    <LogIn size={15} />
                     帳號登入
                   </button>
                 ) : (
-                  <div className={`flex items-center gap-3 p-2 pr-6 rounded-2xl border border-white/10 ${activeTheme === 'midnight' ? 'bg-slate-800/50' : 'bg-white/50'} backdrop-blur-md shadow-sm`}>
-                    <div className={`w-10 h-10 ${activeTheme === 'midnight' ? 'bg-slate-700 text-slate-300' : 'bg-indigo-100 text-indigo-600'} rounded-xl flex items-center justify-center font-black`}>
+                  <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-sm">
+                    <div className="w-7 h-7 bg-indigo-100 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 rounded-lg flex items-center justify-center font-bold text-xs">
                       {(user.email?.[0] || 'U').toUpperCase()}
                     </div>
-                    <div className="text-left hidden md:block">
-                      <p className={`text-[10px] font-bold ${currentTheme.text}`}>{user.email?.split('@')[0] || '使用者'}</p>
-                      <p className="text-[9px] font-bold text-indigo-500 uppercase">總管理員</p>
-                    </div>
+                    <span className={`text-xs font-bold ${currentTheme.text}`}>{user.email?.split('@')[0] || '使用者'}</span>
                   </div>
                 )}
               </div>
             </header>
           )}
 
-          <main className={`flex-1 ${activeTab === 'wife-salary' ? 'p-0' : 'p-4 md:p-10'} overflow-y-auto relative pb-24 md:pb-10 overflow-x-hidden`}>
-            <div className={`max-w-7xl mx-auto w-full ${currentTheme.content} ${activeTab === 'wife-salary' ? 'p-4 md:p-12' : 'p-0 md:p-10'} transition-all duration-500 overflow-hidden`}>
+          <main className={`flex-1 ${activeTab === 'wife-salary' ? 'p-0' : 'p-3 sm:p-5 xl:p-8'} overflow-y-auto relative pb-24 md:pb-8 overflow-x-hidden`}>
+            <div className={`max-w-7xl mx-auto w-full ${currentTheme.content} ${activeTab === 'wife-salary' ? 'p-4 md:p-10' : 'p-0 md:p-6 xl:p-8'} transition-colors duration-300 overflow-hidden`}>
               <AnimatePresence mode="wait">
                 <motion.div
                   key={activeTab}
-                  initial={{ opacity: 0, x: 20 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: -20 }}
-                  transition={{ duration: 0.2, ease: "easeInOut" }}
-                  drag="x"
-                  dragDirectionLock
-                  dragConstraints={{ left: 0, right: 0 }}
-                  dragElastic={0.2}
-                  onDragEnd={(_, info) => {
-                    const threshold = 100;
-                    const tabsList = TABS.map(t => t.id);
-                    const currentIndex = tabsList.indexOf(activeTab as any);
-                    
-                    if (info.offset.x > threshold && currentIndex > 0) {
-                      // Swipe Right -> Prev Tab
-                      setActiveTab(tabsList[currentIndex - 1]);
-                    } else if (info.offset.x < -threshold && currentIndex < tabsList.length - 1) {
-                      // Swipe Left -> Next Tab
-                      setActiveTab(tabsList[currentIndex + 1]);
-                    }
-                  }}
-                  className="p-6 md:p-0"
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.16, ease: "easeOut" }}
+                  className="p-4 sm:p-5 md:p-0"
                 >
                   {renderContent()}
                 </motion.div>
@@ -10980,50 +9641,45 @@ export default function App() {
             </div>
           </main>
 
-          {/* Bottom Navigation (Mobile Only) */}
-          {activeTab !== 'wife-salary' && (
-            <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white/80 backdrop-blur-xl border-t border-slate-200 px-2 py-3 flex justify-around items-center z-40 pb-safe shadow-[0_-4px_20px_0_rgba(0,0,0,0.05)]">
-              {TABS.slice(0, 5).map((tab) => {
-                const Icon = {
-                  LayoutDashboard,
-                  Wallet,
-                  CreditCard: CreditCardIcon,
-                  Building2,
-                  TrendingUp,
-                  BarChart3,
-                  PieChart,
-                  FileText,
-                  ShieldCheck,
-                  FileSearch,
-                  Coffee,
-                  Heart
-                }[tab.icon as string];
+          {/* Bottom Navigation (Mobile Only: 4 Primary Tabs + Menu) */}
+          {activeTab !== 'wife-salary' && (!isGuest || isGuestPreview) && (
+            <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border-t border-slate-200 dark:border-slate-800 px-1.5 py-2 flex justify-around items-center z-40 pb-safe shadow-[0_-4px_20px_0_rgba(0,0,0,0.06)] no-print">
+              {mobilePrimaryTabs.map((tabId) => {
+                const tab = TABS.find(t => t.id === tabId);
+                if (!tab) return null;
+                const Icon = tabIconsMap[tab.icon as string];
+                const isActive = activeTab === tab.id;
+                const shortLabel =
+                  tab.id === 'dashboard' ? '總資產' :
+                  tab.id === 'budget' ? '預算' :
+                  tab.id === 'insurance' ? '保險' :
+                  tab.id === 'stocks' ? '股市' : tab.label.slice(0, 3);
 
                 return (
                   <button
                     key={tab.id}
                     onClick={() => setActiveTab(tab.id as TabId)}
-                    className={`flex flex-col items-center gap-1 flex-1 py-1 rounded-xl transition-all ${
-                      activeTab === tab.id 
-                        ? 'text-indigo-600' 
-                        : 'text-slate-400'
+                    className={`flex flex-col items-center justify-center gap-0.5 flex-1 min-h-[48px] py-1 rounded-xl transition-all ${
+                      isActive 
+                        ? 'text-indigo-600 dark:text-indigo-400' 
+                        : 'text-slate-500 dark:text-slate-400'
                     }`}
                   >
-                    <div className={`p-1 rounded-lg ${activeTab === tab.id ? 'bg-indigo-50' : ''}`}>
-                      {Icon && <Icon size={22} />}
+                    <div className={`px-3 py-1 rounded-xl transition-colors ${isActive ? 'bg-indigo-50 dark:bg-indigo-950/60' : ''}`}>
+                      {Icon && <Icon size={20} />}
                     </div>
-                    <span className="text-[10px] font-bold">{tab.label.slice(0, 2)}</span>
+                    <span className="text-[11px] font-bold leading-tight">{shortLabel}</span>
                   </button>
                 );
               })}
               <button
                 onClick={() => setIsSidebarOpen(true)}
-                className="flex flex-col items-center gap-1 flex-1 text-slate-400"
+                className="flex flex-col items-center justify-center gap-0.5 flex-1 min-h-[48px] py-1 rounded-xl text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400"
               >
-                <div className="p-1">
-                  <Plus size={22} />
+                <div className="px-3 py-1">
+                  <Menu size={20} />
                 </div>
-                <span className="text-[10px] font-bold">更多</span>
+                <span className="text-[11px] font-bold leading-tight">選單</span>
               </button>
             </nav>
           )}

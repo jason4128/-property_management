@@ -87,7 +87,7 @@ export async function askChildBudgetAdvisor(message: string, currentRecords: Chi
     ).join('\n');
 
     const result = await genericAiCall({
-      model: "gemini-3.8-flash",
+      model: "gemini-4-hydrogen",
       contents: [{ parts: [{ text: message }] }],
       systemInstruction: `你是一個專業的人身理財與育兒預算顧問。
 目前的育兒預算資料如下：
@@ -106,7 +106,7 @@ ${dataContext}
 export async function extractSubsidiesFromFile(fileBase64: string, mimeType: string) {
   try {
     const result = await genericAiCall({
-      model: "gemini-3.8-flash",
+      model: "gemini-4-hydrogen",
       contents: {
         parts: [
           { inlineData: { data: fileBase64, mimeType } },
@@ -126,7 +126,7 @@ export async function extractSubsidiesFromFile(fileBase64: string, mimeType: str
 export async function extractSubsidiesFromText(text: string) {
   try {
     const result = await genericAiCall({
-      model: "gemini-3.8-flash",
+      model: "gemini-4-hydrogen",
       contents: [{ 
         parts: [{ 
           text: `請解析以下關於育兒補助的文字或網址內容：\n\n${text}\n\n提取出項目名稱、金額、頻率(monthly/yearly/quarterly/half-yearly)、簡短備註，並以 JSON 格式回應。` 
@@ -169,7 +169,7 @@ export async function predictStockDividends(symbol: string, currentPrice: number
 請只回傳 JSON。`;
 
     const result = await genericAiCall({
-      model: "gemini-3.8-flash",
+      model: "gemini-4-hydrogen",
       contents: [{ parts: [{ text: prompt }] }],
       responseMimeType: "application/json"
     });
@@ -228,7 +228,7 @@ ${JSON.stringify(portfolioData)}
 請只回傳 JSON。`;
 
     const result = await genericAiCall({
-      model: "gemini-3.8-flash",
+      model: "gemini-4-hydrogen",
       contents: [{ parts: [{ text: prompt }] }],
       responseMimeType: "application/json"
     });
@@ -270,7 +270,7 @@ export async function analyzeMockTrade(
 請只回傳符合格式的 JSON。`;
 
     const result = await genericAiCall({
-      model: "gemini-3.8-flash",
+      model: "gemini-4-hydrogen",
       contents: [{ parts: [{ text: prompt }] }],
       tools: [{ googleSearch: {} }],
       responseMimeType: "application/json"

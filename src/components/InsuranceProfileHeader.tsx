@@ -1,26 +1,23 @@
 import React, { useState } from 'react';
-import { 
-  Settings, 
-  Share2, 
-  Download, 
-  Copy, 
-  FileText, 
-  Plus, 
-  HelpCircle, 
-  Pencil, 
-  Calendar, 
-  User as UserIcon,
+import {
+  Settings,
+  Share2,
+  Download,
+  Copy,
+  Plus,
+  Pencil,
   Check,
   X,
   Trash2,
   ChevronDown,
-  Info
+  Info,
+  Save
 } from 'lucide-react';
 import { InsuranceProfile, User } from '../types';
 import { OCCUPATION_CLASSES } from '../data/insuranceConstants';
 
 interface Props {
-  user: User;
+  user?: User;
   profiles: InsuranceProfile[];
   activeProfile: InsuranceProfile;
   onSelectProfile: (profile: InsuranceProfile) => void;
@@ -32,7 +29,6 @@ interface Props {
 }
 
 export const InsuranceProfileHeader: React.FC<Props> = ({
-  user,
   profiles,
   activeProfile,
   onSelectProfile,
@@ -48,8 +44,11 @@ export const InsuranceProfileHeader: React.FC<Props> = ({
   const [tempNote, setTempNote] = useState(activeProfile.note || '');
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-  const [showHelpDropdown, setShowHelpDropdown] = useState(false);
+  const [isDuplicateModalOpen, setIsDuplicateModalOpen] = useState(false);
+  const [duplicateName, setDuplicateName] = useState('');
   const [copySuccess, setCopySuccess] = useState(false);
+  const [saveSuccess, setSaveSuccess] = useState(false);
+  const [confirmDeleteProfileId, setConfirmDeleteProfileId] = useState<string | null>(null);
 
   // New profile form state
   const [newProfileName, setNewProfileName] = useState('');
@@ -58,12 +57,6 @@ export const InsuranceProfileHeader: React.FC<Props> = ({
   const [newProfileAge, setNewProfileAge] = useState(0);
   const [newProfileClass, setNewProfileClass] = useState(OCCUPATION_CLASSES[0]);
   const [newProfileTitle, setNewProfileTitle] = useState('寶寶');
-
-  const maskedEmail = user?.email
-    ? user.email.slice(0, 2) + '*******'
-    : 'ja*******';
-
-  const todayStr = '2026/10/27';
 
   const handleSaveTitle = async () => {
     setIsEditingTitle(false);
@@ -92,6 +85,23 @@ export const InsuranceProfileHeader: React.FC<Props> = ({
     setIsAddModalOpen(false);
   };
 
+  const handleDuplicateSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = duplicateName.trim();
+    if (!trimmed) return;
+    await onAddProfile({
+      name: trimmed,
+      relationship: activeProfile.relationship,
+      gender: activeProfile.gender,
+      age: activeProfile.age,
+      occupationClass: activeProfile.occupationClass,
+      planTitle: trimmed,
+      note: activeProfile.note
+    });
+    setIsDuplicateModalOpen(false);
+    setDuplicateName('');
+  };
+
   const handleShare = () => {
     const text = `【${activeProfile.name} - ${activeProfile.planTitle || '保險試算'}】\n性別：${activeProfile.gender} | 年齡：${activeProfile.age}歲 | 職等：${activeProfile.occupationClass}\n備註：${activeProfile.note || '無'}`;
     navigator.clipboard?.writeText(text);
@@ -99,17 +109,22 @@ export const InsuranceProfileHeader: React.FC<Props> = ({
     setTimeout(() => setCopySuccess(false), 2000);
   };
 
+  const handleTriggerSave = () => {
+    onSavePlan();
+    setSaveSuccess(true);
+    setTimeout(() => setSaveSuccess(false), 2000);
+  };
+
   return (
     <div className="space-y-4">
       {/* Top Header Bar */}
-      <div className="flex justify-between items-center">
+      <div className="flex flex-wrap justify-between items-center gap-3">
         <div className="flex items-center gap-3">
-          {/* Avatar Icon */}
-          <div className="w-12 h-12 bg-emerald-400 rounded-full flex items-center justify-center text-white text-2xl shadow-sm border-2 border-emerald-300">
-            🐱
+          <div className="w-11 h-11 bg-emerald-500 rounded-2xl flex items-center justify-center text-white text-xl shadow-xs shrink-0">
+            🛡️
           </div>
           <div>
-            <h2 className="text-2xl font-black text-slate-800 tracking-tight">保險試算</h2>
+            <h2 className="text-xl sm:text-2xl font-black text-slate-800 dark:text-slate-100 tracking-tight">保單試算規劃</h2>
             <div className="flex items-center gap-2 mt-0.5">
               {isEditingTitle ? (
                 <div className="flex items-center gap-1">
@@ -120,7 +135,7 @@ export const InsuranceProfileHeader: React.FC<Props> = ({
                     onKeyDown={(e) => e.key === 'Enter' && handleSaveTitle()}
                     onBlur={handleSaveTitle}
                     autoFocus
-                    className="text-sm font-bold text-slate-700 border-b border-amber-500 bg-amber-50/50 px-1 py-0.5 outline-none rounded"
+                    className="text-sm font-bold text-slate-700 dark:text-slate-100 border-b border-amber-500 bg-amber-50/50 dark:bg-amber-950/30 px-1.5 py-0.5 outline-none rounded"
                   />
                   <button onClick={handleSaveTitle} className="text-emerald-600 hover:text-emerald-700 p-0.5">
                     <Check size={14} />
@@ -132,7 +147,7 @@ export const InsuranceProfileHeader: React.FC<Props> = ({
                     setTempTitle(activeProfile.planTitle || activeProfile.name);
                     setIsEditingTitle(true);
                   }}
-                  className="flex items-center gap-1.5 text-sm font-bold text-slate-500 hover:text-slate-800 transition-colors group"
+                  className="flex items-center gap-1.5 text-sm font-bold text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 transition-colors group"
                 >
                   <span>{activeProfile.planTitle || activeProfile.name}</span>
                   <Pencil size={13} className="text-slate-400 group-hover:text-amber-500 transition-colors" />
@@ -143,199 +158,170 @@ export const InsuranceProfileHeader: React.FC<Props> = ({
         </div>
 
         {/* Top Right Action Buttons */}
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2 no-print">
           <button
-            onClick={onSavePlan}
-            className="px-6 py-2 border-2 border-amber-500 text-amber-600 hover:bg-amber-50 rounded-xl font-black text-sm transition-all shadow-sm active:scale-95 bg-white"
+            type="button"
+            onClick={handleTriggerSave}
+            className="inline-flex items-center gap-1.5 px-4 py-2 border-2 border-amber-500 text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30 rounded-xl font-black text-xs sm:text-sm transition-all shadow-2xs active:scale-95 bg-white dark:bg-slate-900 whitespace-nowrap shrink-0 min-h-[40px]"
           >
-            儲存
+            {saveSuccess ? <Check size={15} className="text-emerald-600" /> : <Save size={15} />}
+            <span>{saveSuccess ? '已儲存' : '儲存規劃'}</span>
           </button>
           <button
+            type="button"
             onClick={() => setIsSettingsModalOpen(true)}
-            className="px-5 py-2 border border-slate-200 text-slate-700 hover:bg-slate-50 rounded-xl font-bold text-sm transition-all shadow-sm bg-white"
+            className="inline-flex items-center gap-1.5 px-4 py-2 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-xl font-bold text-xs sm:text-sm transition-all shadow-2xs bg-white dark:bg-slate-900 whitespace-nowrap shrink-0 min-h-[40px]"
           >
-            設定
+            <Settings size={15} />
+            <span>管理對象</span>
           </button>
-          <div className="relative">
-            <button
-              onClick={() => setShowHelpDropdown(!showHelpDropdown)}
-              className="flex items-center gap-1 px-4 py-2 border border-slate-200 text-slate-700 hover:bg-slate-50 rounded-xl font-bold text-sm transition-all shadow-sm bg-white"
-            >
-              幫助 <ChevronDown size={14} />
-            </button>
-            {showHelpDropdown && (
-              <div className="absolute right-0 mt-1 w-48 bg-white border border-slate-100 rounded-xl shadow-xl py-2 z-30 text-xs font-medium text-slate-600">
-                <div className="px-4 py-2 hover:bg-slate-50 cursor-pointer" onClick={() => setShowHelpDropdown(false)}>
-                  💡 試算表使用指南
-                </div>
-                <div className="px-4 py-2 hover:bg-slate-50 cursor-pointer" onClick={() => setShowHelpDropdown(false)}>
-                  📊 費率走勢說明
-                </div>
-                <div className="px-4 py-2 hover:bg-slate-50 cursor-pointer" onClick={() => setShowHelpDropdown(false)}>
-                  🛡️ 投保建議與職等說明
-                </div>
-              </div>
-            )}
-          </div>
         </div>
       </div>
 
-      {/* Profile & Account Selector Row */}
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
-        {/* User Account Info Card */}
-        <div className="md:col-span-3 bg-white p-5 rounded-2xl border border-slate-200/90 shadow-sm flex flex-col justify-center space-y-2">
-          <div className="flex items-center gap-2 text-slate-700 text-sm font-bold">
-            <UserIcon size={16} className="text-slate-400 shrink-0" />
-            <span className="font-mono">{maskedEmail}</span>
+      {/* Full-Width Profile Settings Controls Card */}
+      <div className="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
+          {/* 幫誰試算 Dropdown */}
+          <div className="sm:col-span-4">
+            <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1 mb-1.5">
+              幫誰試算
+              <button
+                type="button"
+                onClick={() => setIsSettingsModalOpen(true)}
+                className="text-sky-500 hover:text-sky-600 p-0.5 rounded transition-colors"
+                title="管理對象清單"
+              >
+                <Settings size={14} />
+              </button>
+            </label>
+            <div className="relative">
+              <select
+                value={activeProfile.id}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === '__add_new__') {
+                    setIsAddModalOpen(true);
+                    return;
+                  }
+                  const selected = profiles.find((p) => p.id === val);
+                  if (selected) onSelectProfile(selected);
+                }}
+                className="w-full bg-slate-50 dark:bg-slate-800 hover:bg-white dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 focus:border-amber-500 rounded-xl px-3 py-2 text-sm font-bold text-slate-800 dark:text-slate-100 outline-none transition-all appearance-none cursor-pointer pr-8 min-h-[40px]"
+              >
+                {profiles.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} {p.relationship === 'child' ? '(小孩)' : p.relationship === 'spouse' ? '(配偶)' : '(本人)'}
+                  </option>
+                ))}
+                <option value="__add_new__">+ 新增對象 / 家人...</option>
+              </select>
+              <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+            </div>
           </div>
-          <div className="flex items-center gap-2 text-slate-500 text-xs font-medium">
-            <Calendar size={15} className="text-slate-400 shrink-0" />
-            <span>{todayStr}</span>
+
+          {/* 性別 Toggle */}
+          <div className="sm:col-span-2">
+            <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1.5">性別</label>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => onUpdateProfile({ gender: '男' })}
+                className={`flex-1 py-2 px-2 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-1 min-h-[40px] ${
+                  activeProfile.gender === '男'
+                    ? 'border-amber-500 bg-amber-50/70 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 font-black'
+                    : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:bg-white dark:hover:bg-slate-700'
+                }`}
+              >
+                <span className={`w-2.5 h-2.5 rounded-full border flex items-center justify-center ${activeProfile.gender === '男' ? 'border-amber-600 bg-amber-500' : 'border-slate-400'}`} />
+                男
+              </button>
+              <button
+                type="button"
+                onClick={() => onUpdateProfile({ gender: '女' })}
+                className={`flex-1 py-2 px-2 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-1 min-h-[40px] ${
+                  activeProfile.gender === '女'
+                    ? 'border-amber-500 bg-amber-50/70 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 font-black'
+                    : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:bg-white dark:hover:bg-slate-700'
+                }`}
+              >
+                <span className={`w-2.5 h-2.5 rounded-full border flex items-center justify-center ${activeProfile.gender === '女' ? 'border-amber-600 bg-amber-500' : 'border-slate-400'}`} />
+                女
+              </button>
+            </div>
           </div>
-        </div>
 
-        {/* Profile Settings Controls Card */}
-        <div className="md:col-span-9 bg-white p-5 rounded-2xl border border-slate-200/90 shadow-sm">
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
-            {/* 幫誰試算 Dropdown */}
-            <div className="sm:col-span-4">
-              <label className="text-xs font-bold text-slate-700 flex items-center gap-1 mb-1.5">
-                幫誰試算
-                <button
-                  type="button"
-                  onClick={() => setIsSettingsModalOpen(true)}
-                  className="text-sky-500 hover:text-sky-600 p-0.5 rounded transition-colors"
-                  title="管理對象清單"
-                >
-                  <Settings size={14} />
-                </button>
-              </label>
-              <div className="relative">
-                <select
-                  value={activeProfile.id}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    if (val === '__add_new__') {
-                      setIsAddModalOpen(true);
-                      return;
-                    }
-                    const selected = profiles.find((p) => p.id === val);
-                    if (selected) onSelectProfile(selected);
-                  }}
-                  className="w-full bg-slate-50 hover:bg-white border border-slate-200 focus:border-amber-500 focus:bg-white rounded-xl px-3 py-2 text-sm font-bold text-slate-800 outline-none transition-all appearance-none cursor-pointer pr-8"
-                >
-                  {profiles.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} {p.relationship === 'child' ? '(小孩)' : p.relationship === 'spouse' ? '(配偶)' : '(本人)'}
-                    </option>
-                  ))}
-                  <option value="__add_new__">+ 新增對象 / 家人...</option>
-                </select>
-                <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-              </div>
-            </div>
+          {/* 年齡 Input */}
+          <div className="sm:col-span-2">
+            <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1 mb-1.5">
+              年齡 (歲)
+            </label>
+            <input
+              type="number"
+              min={0}
+              max={99}
+              value={activeProfile.age ?? 0}
+              onChange={(e) => onUpdateProfile({ age: Math.max(0, parseInt(e.target.value, 10) || 0) })}
+              className="w-full bg-slate-50 dark:bg-slate-800 hover:bg-white dark:hover:bg-slate-700 focus:bg-white border border-slate-200 dark:border-slate-700 focus:border-amber-500 rounded-xl px-3 py-2 text-sm font-bold text-slate-800 dark:text-slate-100 text-center outline-none transition-all tabular-nums min-h-[40px]"
+            />
+          </div>
 
-            {/* 性別 Toggle */}
-            <div className="sm:col-span-2">
-              <label className="text-xs font-bold text-slate-700 block mb-1.5">性別</label>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => onUpdateProfile({ gender: '男' })}
-                  className={`flex-1 py-1.5 px-2 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-1 ${
-                    activeProfile.gender === '男'
-                      ? 'border-amber-500 bg-amber-50/60 text-amber-700 font-black'
-                      : 'border-slate-200 bg-slate-50 text-slate-500 hover:bg-white'
-                  }`}
-                >
-                  <span className={`w-2.5 h-2.5 rounded-full border flex items-center justify-center ${activeProfile.gender === '男' ? 'border-amber-600 bg-amber-500' : 'border-slate-400'}`}></span>
-                  男
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onUpdateProfile({ gender: '女' })}
-                  className={`flex-1 py-1.5 px-2 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-1 ${
-                    activeProfile.gender === '女'
-                      ? 'border-amber-500 bg-amber-50/60 text-amber-700 font-black'
-                      : 'border-slate-200 bg-slate-50 text-slate-500 hover:bg-white'
-                  }`}
-                >
-                  <span className={`w-2.5 h-2.5 rounded-full border flex items-center justify-center ${activeProfile.gender === '女' ? 'border-amber-600 bg-amber-500' : 'border-slate-400'}`}></span>
-                  女
-                </button>
-              </div>
-            </div>
-
-            {/* 年齡 Input */}
-            <div className="sm:col-span-2">
-              <label className="text-xs font-bold text-slate-700 flex items-center gap-1 mb-1.5">
-                年齡 🎂
-              </label>
-              <input
-                type="number"
-                min={0}
-                max={99}
-                value={activeProfile.age ?? 0}
-                onChange={(e) => onUpdateProfile({ age: Math.max(0, parseInt(e.target.value) || 0) })}
-                className="w-full bg-slate-50 hover:bg-white focus:bg-white border border-slate-200 focus:border-amber-500 rounded-xl px-3 py-2 text-sm font-bold text-slate-800 text-center outline-none transition-all"
-              />
-            </div>
-
-            {/* 職等 Dropdown */}
-            <div className="sm:col-span-4">
-              <label className="text-xs font-bold text-slate-700 flex items-center gap-1 mb-1.5">
-                職等
-                <span title="危險程度由1至6級遞增" className="cursor-help text-slate-400 hover:text-slate-600">
-                  <Info size={13} />
-                </span>
-              </label>
-              <div className="relative">
-                <select
-                  value={activeProfile.occupationClass || OCCUPATION_CLASSES[0]}
-                  onChange={(e) => onUpdateProfile({ occupationClass: e.target.value })}
-                  className="w-full bg-slate-50 hover:bg-white border border-slate-200 focus:border-amber-500 focus:bg-white rounded-xl px-3 py-2 text-xs font-bold text-slate-800 outline-none transition-all appearance-none cursor-pointer pr-7 truncate"
-                >
-                  {OCCUPATION_CLASSES.map((cls) => (
-                    <option key={cls} value={cls}>
-                      {cls}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-              </div>
+          {/* 職等 Dropdown */}
+          <div className="sm:col-span-4">
+            <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1 mb-1.5">
+              職等
+              <span title="危險程度由1至6級遞增" className="cursor-help text-slate-400 hover:text-slate-600">
+                <Info size={13} />
+              </span>
+            </label>
+            <div className="relative">
+              <select
+                value={activeProfile.occupationClass || OCCUPATION_CLASSES[0]}
+                onChange={(e) => onUpdateProfile({ occupationClass: e.target.value })}
+                className="w-full bg-slate-50 dark:bg-slate-800 hover:bg-white dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 focus:border-amber-500 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none transition-all appearance-none cursor-pointer pr-7 truncate min-h-[40px]"
+              >
+                {OCCUPATION_CLASSES.map((cls) => (
+                  <option key={cls} value={cls}>
+                    {cls}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
             </div>
           </div>
         </div>
       </div>
 
       {/* Plan Note Collapsible Block */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-xs p-4">
         <div
-          onClick={() => setIsNoteOpen(!isNoteOpen)}
+          onClick={() => {
+            setTempNote(activeProfile.note || '');
+            setIsNoteOpen(!isNoteOpen);
+          }}
           className="flex justify-between items-center cursor-pointer select-none group"
         >
-          <span className="text-sm font-bold text-slate-700 group-hover:text-amber-600 transition-colors">
-            {activeProfile.note ? `規劃說明：${activeProfile.note.slice(0, 40)}...` : '為這份規劃增加說明'}
+          <span className="text-sm font-bold text-slate-700 dark:text-slate-200 group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors">
+            {activeProfile.note ? `規劃說明：${activeProfile.note.slice(0, 48)}${activeProfile.note.length > 48 ? '...' : ''}` : '為這份規劃增加說明'}
           </span>
           <span className="text-slate-400 group-hover:text-amber-600 transition-colors font-bold text-lg">
             {isNoteOpen ? '−' : '+'}
           </span>
         </div>
         {isNoteOpen && (
-          <div className="mt-3 pt-3 border-t border-slate-100 space-y-2">
+          <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
             <textarea
               rows={2}
               value={tempNote}
               onChange={(e) => setTempNote(e.target.value)}
               onBlur={handleSaveNote}
               placeholder="例如：新生兒滿月投保、預算控制在年繳 2 萬元內、優先著重重大傷病一次金與自負額雙實支醫療..."
-              className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium text-slate-700 outline-none focus:border-amber-500 focus:bg-white transition-all"
+              className="w-full p-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-medium text-slate-700 dark:text-slate-100 outline-none focus:border-amber-500 transition-all"
             />
             <div className="flex justify-end">
               <button
                 type="button"
                 onClick={handleSaveNote}
-                className="px-4 py-1.5 bg-slate-800 text-white rounded-lg text-xs font-bold hover:bg-slate-700 transition-colors"
+                className="px-4 py-1.5 bg-slate-800 dark:bg-indigo-600 text-white rounded-lg text-xs font-bold hover:bg-slate-700 transition-colors"
               >
                 儲存說明
               </button>
@@ -345,58 +331,89 @@ export const InsuranceProfileHeader: React.FC<Props> = ({
       </div>
 
       {/* Quick Action Toolbar Buttons */}
-      <div className="flex flex-wrap items-center gap-2.5">
+      <div className="flex flex-wrap items-center gap-2 no-print">
         <button
+          type="button"
           onClick={handleShare}
-          className="flex items-center gap-1.5 px-5 py-2.5 bg-white border border-slate-200 hover:bg-slate-50 hover:border-slate-300 rounded-xl text-xs font-bold text-slate-700 shadow-sm transition-all active:scale-95"
+          className="flex items-center gap-1.5 px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 shadow-2xs transition-all active:scale-95 whitespace-nowrap shrink-0 min-h-[38px]"
         >
-          <Share2 size={15} />
-          {copySuccess ? '已複製規劃摘要！' : '分享'}
+          {copySuccess ? <Check size={14} className="text-emerald-600" /> : <Share2 size={14} />}
+          <span>{copySuccess ? '已複製規劃摘要！' : '複製摘要'}</span>
         </button>
         <button
+          type="button"
           onClick={onExportPlan}
-          className="flex items-center gap-1.5 px-5 py-2.5 bg-white border border-slate-200 hover:bg-slate-50 hover:border-slate-300 rounded-xl text-xs font-bold text-slate-700 shadow-sm transition-all active:scale-95"
+          className="flex items-center gap-1.5 px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 shadow-2xs transition-all active:scale-95 whitespace-nowrap shrink-0 min-h-[38px]"
         >
-          <Download size={15} /> 下載
+          <Download size={14} />
+          <span>列印 / 匯出</span>
         </button>
         <button
+          type="button"
           onClick={() => {
-            const newName = prompt('請輸入另存新規劃的名稱：', `${activeProfile.name} (新方案)`);
-            if (newName) {
-              onAddProfile({
-                name: newName,
-                relationship: activeProfile.relationship,
-                gender: activeProfile.gender,
-                age: activeProfile.age,
-                occupationClass: activeProfile.occupationClass,
-                planTitle: newName,
-                note: activeProfile.note
-              });
-            }
+            setDuplicateName(`${activeProfile.name} (新方案)`);
+            setIsDuplicateModalOpen(true);
           }}
-          className="flex items-center gap-1.5 px-5 py-2.5 bg-white border border-slate-200 hover:bg-slate-50 hover:border-slate-300 rounded-xl text-xs font-bold text-slate-700 shadow-sm transition-all active:scale-95"
+          className="flex items-center gap-1.5 px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 shadow-2xs transition-all active:scale-95 whitespace-nowrap shrink-0 min-h-[38px]"
         >
-          <Copy size={15} /> 另存
-        </button>
-        <button
-          onClick={() => alert(`已將「${activeProfile.name}」的試算組合確認並標記為正式有效保單！`)}
-          className="flex items-center gap-1.5 px-5 py-2.5 bg-white border border-slate-200 hover:bg-slate-50 hover:border-slate-300 rounded-xl text-xs font-bold text-slate-700 shadow-sm transition-all active:scale-95"
-        >
-          <FileText size={15} /> 轉成保單
+          <Copy size={14} />
+          <span>另存方案</span>
         </button>
       </div>
+
+      {/* Modal: Duplicate Plan (replaces native prompt) */}
+      {isDuplicateModalOpen && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 max-w-sm w-full shadow-2xl border border-slate-100 dark:border-slate-800 space-y-4">
+            <div className="flex justify-between items-center pb-2 border-b border-slate-100 dark:border-slate-800">
+              <h3 className="text-base font-black text-slate-800 dark:text-slate-100">另存為新規劃方案</h3>
+              <button onClick={() => setIsDuplicateModalOpen(false)} className="text-slate-400 hover:text-slate-600 p-1">
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={handleDuplicateSubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">新方案名稱</label>
+                <input
+                  type="text"
+                  required
+                  autoFocus
+                  value={duplicateName}
+                  onChange={(e) => setDuplicateName(e.target.value)}
+                  className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:border-amber-500 text-sm font-bold text-slate-800 dark:text-slate-100"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsDuplicateModalOpen(false)}
+                  className="px-4 py-2 text-xs font-bold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl"
+                >
+                  取消
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 bg-amber-500 hover:bg-amber-600 text-white text-xs font-black rounded-xl shadow-xs"
+                >
+                  確認另存
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Modal: Add New Person / Profile */}
       {isAddModalOpen && (
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in">
-          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl border border-slate-100 space-y-5">
-            <div className="flex justify-between items-center pb-2 border-b border-slate-100">
-              <h3 className="text-lg font-black text-slate-800">新增投保對象 / 家人</h3>
+          <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl border border-slate-100 dark:border-slate-800 space-y-5">
+            <div className="flex justify-between items-center pb-2 border-b border-slate-100 dark:border-slate-800">
+              <h3 className="text-lg font-black text-slate-800 dark:text-slate-100">新增投保對象 / 家人</h3>
               <button onClick={() => setIsAddModalOpen(false)} className="text-slate-400 hover:text-slate-600">
                 <X size={20} />
               </button>
             </div>
-            <form onSubmit={handleCreateProfile} className="space-y-4 text-xs font-bold text-slate-700">
+            <form onSubmit={handleCreateProfile} className="space-y-4 text-xs font-bold text-slate-700 dark:text-slate-200">
               <div>
                 <label className="block mb-1">姓名 / 暱稱 (例如: 李屁寶、老婆、二寶)</label>
                 <input
@@ -405,7 +422,7 @@ export const InsuranceProfileHeader: React.FC<Props> = ({
                   value={newProfileName}
                   onChange={(e) => setNewProfileName(e.target.value)}
                   placeholder="如: 李屁寶"
-                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-amber-500 text-sm font-bold"
+                  className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:border-amber-500 text-sm font-bold"
                 />
               </div>
 
@@ -415,7 +432,7 @@ export const InsuranceProfileHeader: React.FC<Props> = ({
                   <select
                     value={newProfileRel}
                     onChange={(e) => setNewProfileRel(e.target.value as any)}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none font-bold"
+                    className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none font-bold"
                   >
                     <option value="child">子女 (小孩)</option>
                     <option value="spouse">配偶 (老婆/老公)</option>
@@ -429,14 +446,14 @@ export const InsuranceProfileHeader: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={() => setNewProfileGender('男')}
-                      className={`flex-1 py-2 rounded-xl border font-bold ${newProfileGender === '男' ? 'border-amber-500 bg-amber-50 text-amber-700' : 'border-slate-200'}`}
+                      className={`flex-1 py-2 rounded-xl border font-bold ${newProfileGender === '男' ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300' : 'border-slate-200 dark:border-slate-700'}`}
                     >
                       男
                     </button>
                     <button
                       type="button"
                       onClick={() => setNewProfileGender('女')}
-                      className={`flex-1 py-2 rounded-xl border font-bold ${newProfileGender === '女' ? 'border-amber-500 bg-amber-50 text-amber-700' : 'border-slate-200'}`}
+                      className={`flex-1 py-2 rounded-xl border font-bold ${newProfileGender === '女' ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300' : 'border-slate-200 dark:border-slate-700'}`}
                     >
                       女
                     </button>
@@ -452,8 +469,8 @@ export const InsuranceProfileHeader: React.FC<Props> = ({
                     min={0}
                     max={99}
                     value={newProfileAge}
-                    onChange={(e) => setNewProfileAge(parseInt(e.target.value) || 0)}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none font-bold"
+                    onChange={(e) => setNewProfileAge(parseInt(e.target.value, 10) || 0)}
+                    className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none font-bold"
                   />
                 </div>
                 <div>
@@ -463,7 +480,7 @@ export const InsuranceProfileHeader: React.FC<Props> = ({
                     value={newProfileTitle}
                     onChange={(e) => setNewProfileTitle(e.target.value)}
                     placeholder="如: 寶寶"
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none font-bold"
+                    className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none font-bold"
                   />
                 </div>
               </div>
@@ -473,7 +490,7 @@ export const InsuranceProfileHeader: React.FC<Props> = ({
                 <select
                   value={newProfileClass}
                   onChange={(e) => setNewProfileClass(e.target.value)}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none font-bold"
+                  className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none font-bold"
                 >
                   {OCCUPATION_CLASSES.map((cls) => (
                     <option key={cls} value={cls}>
@@ -483,11 +500,11 @@ export const InsuranceProfileHeader: React.FC<Props> = ({
                 </select>
               </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setIsAddModalOpen(false)}
-                  className="px-4 py-2 text-slate-500 hover:bg-slate-100 rounded-xl font-bold"
+                  className="px-4 py-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl font-bold"
                 >
                   取消
                 </button>
@@ -506,9 +523,9 @@ export const InsuranceProfileHeader: React.FC<Props> = ({
       {/* Modal: Manage Family Profiles */}
       {isSettingsModalOpen && (
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in">
-          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-lg w-full shadow-2xl border border-slate-100 space-y-5">
-            <div className="flex justify-between items-center pb-2 border-b border-slate-100">
-              <h3 className="text-lg font-black text-slate-800">管理家庭成員與試算對象</h3>
+          <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 sm:p-8 max-w-lg w-full shadow-2xl border border-slate-100 dark:border-slate-800 space-y-5">
+            <div className="flex justify-between items-center pb-2 border-b border-slate-100 dark:border-slate-800">
+              <h3 className="text-lg font-black text-slate-800 dark:text-slate-100">管理家庭成員與試算對象</h3>
               <button onClick={() => setIsSettingsModalOpen(false)} className="text-slate-400 hover:text-slate-600">
                 <X size={20} />
               </button>
@@ -520,8 +537,8 @@ export const InsuranceProfileHeader: React.FC<Props> = ({
                   key={p.id}
                   className={`p-4 rounded-2xl border flex items-center justify-between transition-all ${
                     p.id === activeProfile.id
-                      ? 'border-amber-500 bg-amber-50/40 ring-1 ring-amber-200'
-                      : 'border-slate-200 hover:border-slate-300 bg-white'
+                      ? 'border-amber-500 bg-amber-50/40 dark:bg-amber-950/30 ring-1 ring-amber-200 dark:ring-amber-800'
+                      : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 bg-white dark:bg-slate-800/50'
                   }`}
                 >
                   <div
@@ -531,19 +548,19 @@ export const InsuranceProfileHeader: React.FC<Props> = ({
                     }}
                     className="cursor-pointer flex-1"
                   >
-                    <div className="flex items-center gap-2">
-                      <span className="font-black text-slate-800 text-base">{p.name}</span>
-                      <span className="text-[10px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full font-bold">
-                        {p.relationship === 'child' ? '子女' : p.relationship === 'spouse' ? '配偶' : '本人'}
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-black text-slate-800 dark:text-slate-100 text-base">{p.name}</span>
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400 font-bold">
+                        · {p.relationship === 'child' ? '子女' : p.relationship === 'spouse' ? '配偶' : '本人'}
                       </span>
                       {p.id === activeProfile.id && (
-                        <span className="text-[10px] bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full font-black">
+                        <span className="text-[10px] bg-amber-500 text-white px-2 py-0.5 rounded-md font-black">
                           目前選取
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-slate-500 mt-1 font-medium">
-                      {p.gender} ｜ {p.age} 歲 ｜ {p.planTitle || '未命名規劃'}
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-medium">
+                      {p.gender} · {p.age} 歲 · {p.planTitle || '未命名規劃'}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
@@ -552,43 +569,54 @@ export const InsuranceProfileHeader: React.FC<Props> = ({
                         onSelectProfile(p);
                         setIsSettingsModalOpen(false);
                       }}
-                      className="px-3 py-1.5 text-xs font-bold bg-white border border-slate-200 text-slate-700 rounded-lg hover:bg-slate-50"
+                      className="px-3 py-1.5 text-xs font-bold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded-lg hover:bg-slate-50"
                     >
                       切換
                     </button>
                     {profiles.length > 1 && (
-                      <button
-                        onClick={() => {
-                          if (confirm(`確定要刪除對象「${p.name}」嗎？`)) {
-                            onDeleteProfile(p.id);
-                          }
-                        }}
-                        className="p-1.5 text-slate-300 hover:text-rose-500 hover:bg-rose-50 rounded-lg transition-colors"
-                        title="刪除對象"
-                      >
-                        <Trash2 size={16} />
-                      </button>
+                      confirmDeleteProfileId === p.id ? (
+                        <button
+                          onClick={async () => {
+                            await onDeleteProfile(p.id);
+                            setConfirmDeleteProfileId(null);
+                          }}
+                          className="px-2.5 py-1.5 text-xs font-black bg-rose-600 text-white rounded-lg hover:bg-rose-700 transition-colors"
+                        >
+                          確定刪除
+                        </button>
+                      ) : (
+                        <button
+                          onClick={() => {
+                            setConfirmDeleteProfileId(p.id);
+                            setTimeout(() => setConfirmDeleteProfileId(null), 3500);
+                          }}
+                          className="p-1.5 text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition-colors"
+                          title="刪除對象"
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      )
                     )}
                   </div>
                 </div>
               ))}
             </div>
 
-            <div className="flex justify-between items-center pt-3 border-t border-slate-100">
+            <div className="flex justify-between items-center pt-3 border-t border-slate-100 dark:border-slate-800">
               <button
                 type="button"
                 onClick={() => {
                   setIsSettingsModalOpen(false);
                   setIsAddModalOpen(true);
                 }}
-                className="flex items-center gap-1.5 px-4 py-2 bg-amber-50 text-amber-700 hover:bg-amber-100 rounded-xl text-xs font-bold transition-colors"
+                className="flex items-center gap-1.5 px-4 py-2 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 hover:bg-amber-100 rounded-xl text-xs font-bold transition-colors"
               >
-                <Plus size={16} /> + 新增對象
+                <Plus size={16} /> 新增對象
               </button>
               <button
                 type="button"
                 onClick={() => setIsSettingsModalOpen(false)}
-                className="px-5 py-2 bg-slate-800 text-white rounded-xl text-xs font-bold hover:bg-slate-700"
+                className="px-5 py-2 bg-slate-800 dark:bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-slate-700"
               >
                 完成
               </button>

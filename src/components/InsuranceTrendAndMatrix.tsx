@@ -9,9 +9,10 @@ import {
   Tooltip, 
   Legend 
 } from 'recharts';
-import { TrendingUp, ChevronRight, ChevronLeft } from 'lucide-react';
+import { TrendingUp } from 'lucide-react';
 import { Insurance, InsuranceProfile } from '../types';
-import { BABY_TOTAL_PREMIUMS_BY_AGE, generatePolicyTrend } from '../data/insuranceConstants';
+import { generatePolicyTrend } from '../data/insuranceConstants';
+import { calculateProductPremium, parseRateTable } from './InsurancePolicyContent';
 
 interface Props {
   insurances: Insurance[];
@@ -56,46 +57,70 @@ export const InsuranceTrendAndMatrix: React.FC<Props> = ({
     });
   }, [insurances, activeProfile]);
 
-  // Extract policy codes or short labels
+  // Extract unique policy keys + short display labels
   const policyList = useMemo(() => {
+    const usedLabels = new Map<string, number>();
     return profilePolicies.map((ins, idx) => {
-      let code = ins.code;
-      if (!code) {
+      let baseCode = (ins.code || '').trim();
+      if (!baseCode) {
         const match = ins.name.match(/\(([A-Za-z0-9]+)\)/);
-        code = match ? match[1] : (ins.name.length > 5 ? ins.name.slice(0, 4) : ins.name);
+        baseCode = match ? match[1] : (ins.name.length > 6 ? ins.name.slice(0, 5) : ins.name);
       }
-      const color = POLICY_COLORS[code] || FALLBACK_PALETTE[idx % FALLBACK_PALETTE.length];
+      const seenCount = usedLabels.get(baseCode) || 0;
+      usedLabels.set(baseCode, seenCount + 1);
+      const displayCode = seenCount > 0 ? `${baseCode} #${seenCount + 1}` : baseCode;
+      const color = POLICY_COLORS[baseCode] || FALLBACK_PALETTE[idx % FALLBACK_PALETTE.length];
       return {
         id: ins.id,
         name: ins.name,
-        code,
+        code: displayCode,
+        baseCode,
         color,
         policy: ins
       };
     });
   }, [profilePolicies]);
 
-  // Determine policy premium progression per age (0~69)
+  // Determine real policy premium progression per age
   const agePremiumData = useMemo(() => {
-    const isBaby = activeProfile.name === '李屁寶' || activeProfile.relationship === 'child';
-    const startAge = isBaby ? 0 : Math.max(0, activeProfile.age || 0);
+    const startAge = Math.max(0, activeProfile.age ?? 0);
     const maxAge = Math.min(85, startAge + 70);
+    const gender = activeProfile.gender || '男';
 
     const rows: { age: number; [key: string]: number }[] = [];
-
-    // Pre-calculate individual trends
     const policyTrends: Record<string, { age: number; premium: number }[]> = {};
+
     policyList.forEach(item => {
-      let trend: { age: number; premium: number }[] = [];
-      if (item.policy.premiumTrendJSON) {
-        try {
-          trend = JSON.parse(item.policy.premiumTrendJSON);
-        } catch (e) {}
+      const rateTable = parseRateTable(item.policy);
+      const isNatural = item.policy.rateType === 'natural' || rateTable.length > 0;
+      const termNum = parseInt((item.policy.planTerm || '').replace(/\D/g, ''), 10) || (item.policy.policyCategory === 'main' ? 20 : 1);
+
+      if (isNatural && rateTable.length > 0) {
+        const trend: { age: number; premium: number }[] = [];
+        for (let age = startAge; age < maxAge; age++) {
+          const prem = calculateProductPremium(
+            item.policy,
+            age,
+            gender,
+            item.policy.planCoverage || `${item.policy.defaultCoverage || 100} 萬`
+          );
+          trend.push({ age, premium: prem });
+        }
+        policyTrends[item.code] = trend;
+        return;
       }
 
+      // Level/fixed-rate or custom policy: respect current firstYearPremium
+      let trend: { age: number; premium: number }[] = [];
+      if (item.policy.premiumTrendJSON && !item.policy.firstYearPremium) {
+        try {
+          trend = JSON.parse(item.policy.premiumTrendJSON);
+        } catch {
+          // ignore
+        }
+      }
       if (trend.length === 0) {
-        const termNum = parseInt((item.policy.planTerm || '').replace(/\D/g, '')) || 1;
-        trend = generatePolicyTrend(item.code, item.policy.firstYearPremium || 0, startAge, termNum);
+        trend = generatePolicyTrend(item.baseCode, item.policy.firstYearPremium || 0, startAge, termNum);
       }
       policyTrends[item.code] = trend;
     });
@@ -107,24 +132,12 @@ export const InsuranceTrendAndMatrix: React.FC<Props> = ({
       policyList.forEach(item => {
         const trend = policyTrends[item.code] || [];
         const found = trend.find(t => t.age === age);
-        let prem = found ? found.premium : 0;
-
-        // If baby plan and code matches screenshot 4 total table, refine to match exact total
-        if (isBaby && BABY_TOTAL_PREMIUMS_BY_AGE[age] !== undefined && item.code === 'DCF') {
-          prem = age < 30 ? 3260 : 0;
-        }
-
+        const prem = found ? found.premium : 0;
         row[item.code] = prem;
         total += prem;
       });
 
-      // If isBaby and we have exact total from screenshot 4, synchronize
-      if (isBaby && BABY_TOTAL_PREMIUMS_BY_AGE[age] !== undefined && policyList.length >= 8) {
-        row['年繳總保費'] = BABY_TOTAL_PREMIUMS_BY_AGE[age];
-      } else {
-        row['年繳總保費'] = total;
-      }
-
+      row['年繳總保費'] = total;
       rows.push(row);
     }
 
@@ -140,12 +153,11 @@ export const InsuranceTrendAndMatrix: React.FC<Props> = ({
       return windowSlice;
     }
 
-    // Calculate cumulative sums
     let runningTotal = 0;
     const runningPolicyTotals: Record<string, number> = {};
     policyList.forEach(p => { runningPolicyTotals[p.code] = 0; });
 
-    return agePremiumData.map((row, idx) => {
+    return agePremiumData.map((row) => {
       runningTotal += row['年繳總保費'] || 0;
       const cumRow: any = { age: row.age, '年繳總保費': runningTotal };
       policyList.forEach(p => {
@@ -193,10 +205,10 @@ export const InsuranceTrendAndMatrix: React.FC<Props> = ({
           <div className="flex items-center gap-3">
             <button
               onClick={() => setIsCumulative(!isCumulative)}
-              className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold border transition-all shadow-sm ${
+              className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold border transition-all shadow-2xs ${
                 isCumulative 
                   ? 'bg-amber-500 text-white border-amber-600 font-black' 
-                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
               }`}
             >
               <TrendingUp size={14} />
@@ -208,7 +220,7 @@ export const InsuranceTrendAndMatrix: React.FC<Props> = ({
             <select
               value={viewBy}
               onChange={e => setViewBy(e.target.value as any)}
-              className="bg-white border border-slate-200 hover:border-slate-300 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-700 outline-none cursor-pointer shadow-sm"
+              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-slate-300 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-200 outline-none cursor-pointer shadow-2xs"
             >
               <option value="product">依商品呈現保費</option>
               <option value="type">依險種呈現保費</option>
@@ -217,11 +229,11 @@ export const InsuranceTrendAndMatrix: React.FC<Props> = ({
         </div>
 
         {/* Chart Container Card */}
-        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-6 sm:p-8">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-xs p-5 sm:p-8">
           <div className="flex justify-end mb-4">
             <button
               onClick={() => setAgeWindow(ageWindow === 'first30' ? 'next30' : 'first30')}
-              className="text-xs font-bold text-sky-600 hover:text-sky-700 flex items-center gap-1 transition-colors"
+              className="text-xs font-bold text-sky-600 dark:text-sky-400 hover:text-sky-700 flex items-center gap-1 transition-colors"
             >
               {ageWindow === 'first30' ? '查看 30 年後保費走勢 >' : '< 返回前 30 年保費走勢'}
             </button>
@@ -312,7 +324,7 @@ export const InsuranceTrendAndMatrix: React.FC<Props> = ({
           </div>
 
           {/* Bottom Legend */}
-          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 mt-4 pt-3 border-t border-slate-100 text-xs font-bold text-slate-600">
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300">
             <div className="flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
               <span>年繳總保費</span>
@@ -327,16 +339,16 @@ export const InsuranceTrendAndMatrix: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* 2. Age-by-Age Matrix Table Section matching screenshot 4 */}
+      {/* 2. Age-by-Age Matrix Table Section */}
       <div className="space-y-4">
         {/* Tab Buttons for Total or Individual Policy Filter */}
         <div className="flex flex-wrap gap-2 overflow-x-auto pb-1 custom-scrollbar">
           <button
             onClick={() => setSelectedMatrixTab('total')}
-            className={`px-5 py-2 rounded-xl text-xs font-black transition-all shadow-sm shrink-0 ${
+            className={`px-5 py-2 rounded-xl text-xs font-black transition-all shadow-2xs shrink-0 ${
               selectedMatrixTab === 'total'
-                ? 'bg-amber-500 text-white shadow-amber-200'
-                : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
+                ? 'bg-amber-500 text-white'
+                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
             }`}
           >
             年繳總保費
@@ -345,10 +357,10 @@ export const InsuranceTrendAndMatrix: React.FC<Props> = ({
             <button
               key={item.code}
               onClick={() => setSelectedMatrixTab(item.code)}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all shadow-sm shrink-0 ${
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all shadow-2xs shrink-0 ${
                 selectedMatrixTab === item.code
-                  ? 'bg-amber-500 text-white shadow-amber-200 font-black'
-                  : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
+                  ? 'bg-amber-500 text-white font-black'
+                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
               }`}
             >
               {item.code}
@@ -357,20 +369,20 @@ export const InsuranceTrendAndMatrix: React.FC<Props> = ({
         </div>
 
         {/* Matrix Grid Table Card */}
-        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-xs overflow-hidden">
           <div className="overflow-x-auto">
-            <div className="min-w-[700px] divide-y divide-slate-100">
+            <div className="min-w-[700px] divide-y divide-slate-100 dark:divide-slate-800">
               {matrixAgesGroups.map(group => (
-                <div key={group.startAge} className="p-4 sm:p-5 hover:bg-slate-50/50 transition-colors">
-                  {/* Ages Header Row (e.g. 0歲, 1歲, 2歲... 9歲) */}
+                <div key={group.startAge} className="p-4 sm:p-5 hover:bg-slate-50/50 dark:hover:bg-slate-800/40 transition-colors">
+                  {/* Ages Header Row */}
                   <div className="grid grid-cols-10 gap-2 mb-2 text-center">
                     {group.ages.map(age => (
                       <div 
                         key={age} 
-                        className={`text-xs font-bold ${
+                        className={`text-xs font-bold tabular-nums ${
                           age === (activeProfile.age ?? 0) 
-                            ? 'text-amber-600 font-black' 
-                            : 'text-slate-500'
+                            ? 'text-amber-600 dark:text-amber-400 font-black' 
+                            : 'text-slate-500 dark:text-slate-400'
                         }`}
                       >
                         {age} 歲
@@ -379,11 +391,11 @@ export const InsuranceTrendAndMatrix: React.FC<Props> = ({
                   </div>
 
                   {/* Amounts Row for this 10-year range */}
-                  <div className="grid grid-cols-10 gap-2 text-center font-mono">
+                  <div className="grid grid-cols-10 gap-2 text-center font-mono tabular-nums">
                     {group.ages.map(age => {
                       const val = getMatrixValue(age);
                       return (
-                        <div key={age} className="text-xs font-medium text-slate-700">
+                        <div key={age} className="text-xs font-medium text-slate-700 dark:text-slate-200">
                           {val.toLocaleString()} 元
                         </div>
                       );
