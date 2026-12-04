@@ -83,9 +83,52 @@
         "name": { "type": "string", "description": "Account name" },
         "bankName": { "type": "string", "description": "Bank name" },
         "balance": { "type": "number", "description": "Current balance" },
-        "type": { "type": "string", "enum": ["savings", "checking", "fixed"], "description": "Account type" }
+        "type": { "type": "string", "enum": ["savings", "checking", "fixed", "high-yield", "loan"], "description": "Account type" },
+        "lastSyncedMonth": { "type": "string", "description": "Last synced statement month (YYYY-MM)" },
+        "lastSyncedAt": { "type": "string", "description": "Last synced ISO timestamp" }
       },
       "required": ["uid", "name", "bankName", "balance", "type"]
+    },
+    "BankDepositStatement": {
+      "title": "BankDepositStatement",
+      "description": "Monthly bank deposit statement balance and interest snapshot",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Owner UID" },
+        "accountId": { "type": "string", "description": "Referenced bank account ID" },
+        "bankName": { "type": "string", "description": "Bank name" },
+        "accountLabel": { "type": "string", "description": "Statement account label" },
+        "statementMonth": { "type": "string", "description": "Statement month (YYYY-MM)" },
+        "statementDate": { "type": "string", "description": "Statement cutoff date (YYYY-MM-DD)" },
+        "endingBalance": { "type": "number", "description": "Ending balance in TWD" },
+        "interestEarned": { "type": "number", "description": "Interest earned in this period" },
+        "interestRate": { "type": "number", "description": "Annual interest rate (%)" },
+        "summaryNote": { "type": "string", "description": "Optional summary note" },
+        "source": { "type": "string", "enum": ["gmail", "manual"], "description": "Entry source" },
+        "sourceMessageId": { "type": "string", "description": "Gmail message ID if imported" },
+        "importedAt": { "type": "string", "description": "ISO timestamp when imported" }
+      },
+      "required": ["uid", "accountId", "bankName", "statementMonth", "endingBalance"]
+    },
+    "BankDepositTransaction": {
+      "title": "BankDepositTransaction",
+      "description": "Itemized deposit, withdrawal, transfer, or interest transaction from a bank statement",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Owner UID" },
+        "accountId": { "type": "string", "description": "Referenced bank account ID" },
+        "bankName": { "type": "string", "description": "Bank name" },
+        "statementMonth": { "type": "string", "description": "Statement month (YYYY-MM)" },
+        "txDate": { "type": "string", "description": "Transaction date (YYYY-MM-DD)" },
+        "description": { "type": "string", "description": "Transaction description" },
+        "txType": { "type": "string", "enum": ["deposit", "withdrawal", "interest", "transfer"], "description": "Transaction type" },
+        "amount": { "type": "number", "description": "Signed amount in TWD" },
+        "balanceAfter": { "type": "number", "description": "Balance after transaction" },
+        "note": { "type": "string", "description": "Optional note" },
+        "source": { "type": "string", "enum": ["gmail", "manual"], "description": "Entry source" },
+        "sourceMessageId": { "type": "string", "description": "Gmail message ID if imported" }
+      },
+      "required": ["uid", "accountId", "statementMonth", "txDate", "description", "txType", "amount"]
     },
     "Fund": {
       "title": "Fund",
@@ -299,6 +342,14 @@
     "/bankAccounts/{accountId}": {
       "schema": "BankAccount",
       "description": "Collection of bank accounts"
+    },
+    "/bankDepositStatements/{statementId}": {
+      "schema": "BankDepositStatement",
+      "description": "Collection of monthly bank deposit statement snapshots"
+    },
+    "/bankDepositTransactions/{txId}": {
+      "schema": "BankDepositTransaction",
+      "description": "Collection of itemized bank deposit transactions"
     },
     "/funds/{fundId}": {
       "schema": "Fund",

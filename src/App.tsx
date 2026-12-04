@@ -79,6 +79,8 @@ import {
   CreditCardBill,
   CreditCardTransaction,
   BankAccount, 
+  BankDepositStatement,
+  BankDepositTransaction,
   Fund, 
   Stock, 
   TaxRecord, 
@@ -112,6 +114,7 @@ import { LongTermFinancialPlanner } from './components/LongTermFinancialPlanner'
 import { FundStatementModal } from './components/FundStatementModal';
 import { FirstradeStatementModal } from './components/FirstradeStatementModal';
 import { GmailBillImportModal } from './components/GmailBillImportModal';
+import { GmailDepositImportModal } from './components/GmailDepositImportModal';
 import { CreditCardSpendingAnalysis } from './components/CreditCardSpendingAnalysis';
 import { GMAIL_SCOPES, setGmailAccessToken, clearGmailAccessToken } from './services/gmailService';
 import { DEFAULT_INSURANCE_PROFILES, BABY_SAMPLE_POLICIES } from './data/insuranceConstants';
@@ -3353,8 +3356,17 @@ const CreditCardCharts = ({ cards, bills, months, selectedYear }: { cards: Credi
   );
 };
 
-const BankPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (target: any) => void }) => {
+const BankPage = ({ user, setDeleteTarget, showToast }: { user: User, setDeleteTarget: (target: any) => void, showToast?: (msg: string) => void }) => {
   const [accounts, setAccounts] = useState<BankAccount[]>([]);
+  const [depositStatements, setDepositStatements] = useState<BankDepositStatement[]>([]);
+  const [depositTransactions, setDepositTransactions] = useState<BankDepositTransaction[]>([]);
+  const [isGmailDepositModalOpen, setIsGmailDepositModalOpen] = useState(false);
+  const [activeBankView, setActiveBankView] = useState<'accounts' | 'history'>('accounts');
+  const [historyMonthFilter, setHistoryMonthFilter] = useState<string>('all');
+  const [historyAccountFilter, setHistoryAccountFilter] = useState<string>('all');
+  const [historyTxTypeFilter, setHistoryTxTypeFilter] = useState<string>('all');
+  const [historySearch, setHistorySearch] = useState<string>('');
+
   const [isAdding, setIsAdding] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [newAccount, setNewAccount] = useState<Partial<BankAccount>>({
@@ -3384,7 +3396,32 @@ const BankPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (tar
     }, (error) => {
       handleFirestoreError(error, OperationType.LIST, 'bankAccounts');
     });
-    return () => unsubscribe();
+
+    const unsubStatements = onSnapshot(query(collection(db, 'bankDepositStatements')), (snapshot) => {
+      const data = snapshot.docs
+        .map(doc => ({ ...doc.data(), id: doc.id } as BankDepositStatement))
+        .filter(r => user?.email === 'guest@example.com' || !r.uid || targetUids.includes(r.uid));
+      data.sort((a, b) => (b.statementMonth || '').localeCompare(a.statementMonth || ''));
+      setDepositStatements(data);
+    }, (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'bankDepositStatements');
+    });
+
+    const unsubTxs = onSnapshot(query(collection(db, 'bankDepositTransactions')), (snapshot) => {
+      const data = snapshot.docs
+        .map(doc => ({ ...doc.data(), id: doc.id } as BankDepositTransaction))
+        .filter(r => user?.email === 'guest@example.com' || !r.uid || targetUids.includes(r.uid));
+      data.sort((a, b) => (b.txDate || '').localeCompare(a.txDate || ''));
+      setDepositTransactions(data);
+    }, (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'bankDepositTransactions');
+    });
+
+    return () => {
+      unsubscribe();
+      unsubStatements();
+      unsubTxs();
+    };
   }, [user.uid]);
 
   const handleAdd = async () => {
@@ -3543,30 +3580,325 @@ ${text}
   const maxNonAgreedDaily = accounts.reduce((sum, a) => sum + (a.nonAgreedTransferDailyLimit || 0), 0);
   const maxAtmDaily = accounts.filter(a => !a.isTransferOnly).reduce((sum, a) => sum + (a.atmWithdrawalDailyLimit || 0), 0);
 
+  const availableHistoryMonths = useMemo(() => {
+    const set = new Set<string>();
+    depositStatements.forEach(s => { if (s.statementMonth) set.add(s.statementMonth); });
+    depositTransactions.forEach(t => { if (t.statementMonth) set.add(t.statementMonth); });
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [depositStatements, depositTransactions]);
+
+  const filteredStatements = useMemo(() => {
+    return depositStatements.filter(s => {
+      if (historyMonthFilter !== 'all' && s.statementMonth !== historyMonthFilter) return false;
+      if (historyAccountFilter !== 'all' && s.accountId !== historyAccountFilter) return false;
+      return true;
+    });
+  }, [depositStatements, historyMonthFilter, historyAccountFilter]);
+
+  const filteredDepositTxs = useMemo(() => {
+    const q = historySearch.trim().toLowerCase();
+    return depositTransactions.filter(t => {
+      if (historyMonthFilter !== 'all' && t.statementMonth !== historyMonthFilter) return false;
+      if (historyAccountFilter !== 'all' && t.accountId !== historyAccountFilter) return false;
+      if (historyTxTypeFilter !== 'all' && t.txType !== historyTxTypeFilter) return false;
+      if (q && !`${t.description} ${t.bankName} ${t.note || ''}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [depositTransactions, historyMonthFilter, historyAccountFilter, historyTxTypeFilter, historySearch]);
+
+  const historySummary = useMemo(() => {
+    const totalInterestEarned = filteredStatements.reduce((s, st) => s + (st.interestEarned || 0), 0);
+    const totalDepositsIn = filteredDepositTxs
+      .filter(t => t.amount > 0 && t.txType !== 'interest')
+      .reduce((s, t) => s + t.amount, 0);
+    const totalWithdrawalsOut = filteredDepositTxs
+      .filter(t => t.amount < 0)
+      .reduce((s, t) => s + Math.abs(t.amount), 0);
+    return { totalInterestEarned, totalDepositsIn, totalWithdrawalsOut };
+  }, [filteredStatements, filteredDepositTxs]);
+
   return (
     <div className="space-y-8">
-      <div className="flex justify-between items-center">
-        <div>
-          <h2 className="text-2xl font-bold text-slate-800">銀行存款</h2>
-          <p className="text-sm text-slate-500">管理您的銀行存款、高利活存以及貸款還款進度</p>
+      <div className="flex flex-wrap justify-between items-center gap-4">
+        <div className="flex flex-wrap items-center gap-4">
+          <div>
+            <h2 className="text-2xl font-bold text-slate-800">銀行存款</h2>
+            <p className="text-sm text-slate-500">管理您的銀行存款、高利活存、貸款還款進度與 Gmail 對帳單同步</p>
+          </div>
+          <div className="flex bg-slate-100 p-0.5 rounded-xl border border-slate-200">
+            <button
+              onClick={() => setActiveBankView('accounts')}
+              className={`px-3.5 py-1.5 text-xs font-bold rounded-lg transition-all ${activeBankView === 'accounts' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+            >
+              帳戶總覽
+            </button>
+            <button
+              onClick={() => setActiveBankView('history')}
+              className={`px-3.5 py-1.5 text-xs font-bold rounded-lg transition-all inline-flex items-center gap-1.5 ${activeBankView === 'history' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+            >
+              <span>對帳單與收支明細</span>
+              {depositStatements.length > 0 && (
+                <span className="px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-700 text-[10px] font-black tabular-nums">
+                  {depositStatements.length}
+                </span>
+              )}
+            </button>
+          </div>
         </div>
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-3 items-center">
           <div className="bg-white px-4 py-2 rounded-xl shadow-sm border border-slate-200 flex items-center gap-3">
             <div className="w-10 h-10 bg-indigo-50 text-indigo-600 rounded-xl flex items-center justify-center">
               <Calculator size={20} />
             </div>
             <div>
               <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">預計年度領息總計</p>
-              <p className="text-lg font-black text-indigo-600">${Math.round(totalInterest).toLocaleString()}</p>
+              <p className="text-lg font-black text-indigo-600 tabular-nums">${Math.round(totalInterest).toLocaleString()}</p>
             </div>
           </div>
-          {!isAdding && (
-            <button onClick={() => setIsAdding(true)} className="flex items-center gap-2 bg-indigo-600 text-white px-6 py-2 rounded-xl hover:bg-indigo-700 transition-colors shadow-lg shadow-indigo-100 font-bold">
-              <Plus size={20} /> 新增項目
+          <button
+            onClick={() => setIsGmailDepositModalOpen(true)}
+            className="flex items-center gap-2 bg-emerald-600 text-white px-4 py-2.5 rounded-xl hover:bg-emerald-700 transition-colors shadow-lg shadow-emerald-100 font-bold text-sm"
+          >
+            <Mail size={18} /> Gmail 同步對帳單
+          </button>
+          {!isAdding && activeBankView === 'accounts' && (
+            <button onClick={() => setIsAdding(true)} className="flex items-center gap-2 bg-indigo-600 text-white px-5 py-2.5 rounded-xl hover:bg-indigo-700 transition-colors shadow-lg font-bold text-sm">
+              <Plus size={18} /> 新增項目
             </button>
           )}
         </div>
       </div>
+
+      <GmailDepositImportModal
+        isOpen={isGmailDepositModalOpen}
+        onClose={() => setIsGmailDepositModalOpen(false)}
+        user={user}
+        accounts={accounts}
+        existingStatements={depositStatements}
+        existingTransactions={depositTransactions}
+        selectedYear={new Date().getFullYear()}
+        onSuccess={(msg) => showToast?.(msg)}
+      />
+
+      {activeBankView === 'history' ? (
+        <div className="space-y-6">
+          {/* Filters */}
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 flex flex-wrap gap-3 items-center justify-between shadow-sm">
+            <div className="flex flex-wrap gap-3 items-center">
+              <select
+                value={historyMonthFilter}
+                onChange={e => setHistoryMonthFilter(e.target.value)}
+                className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 outline-none focus:border-indigo-500"
+              >
+                <option value="all">全部對帳單月份</option>
+                {availableHistoryMonths.map(m => (
+                  <option key={m} value={m}>{m}</option>
+                ))}
+              </select>
+              <select
+                value={historyAccountFilter}
+                onChange={e => setHistoryAccountFilter(e.target.value)}
+                className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 outline-none focus:border-indigo-500"
+              >
+                <option value="all">全部銀行帳戶</option>
+                {accounts.map(a => (
+                  <option key={a.id} value={a.id}>{a.bankName ? `${a.bankName} · ` : ''}{a.name}</option>
+                ))}
+              </select>
+              <select
+                value={historyTxTypeFilter}
+                onChange={e => setHistoryTxTypeFilter(e.target.value)}
+                className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 outline-none focus:border-indigo-500"
+              >
+                <option value="all">全部交易類型</option>
+                <option value="deposit">存入</option>
+                <option value="withdrawal">支出</option>
+                <option value="interest">利息入帳</option>
+                <option value="transfer">轉帳</option>
+              </select>
+            </div>
+            <div className="relative w-full sm:w-64">
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={historySearch}
+                onChange={e => setHistorySearch(e.target.value)}
+                placeholder="搜尋摘要或銀行名稱..."
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-8 pr-3 py-2 text-xs font-medium outline-none focus:border-indigo-500"
+              />
+            </div>
+          </div>
+
+          {/* Summary KPI */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+              <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">已同步對帳單筆數</p>
+              <p className="text-2xl font-black text-slate-800 tabular-nums">{filteredStatements.length} 筆</p>
+            </div>
+            <div className="bg-emerald-50 p-5 rounded-2xl border border-emerald-100">
+              <p className="text-[11px] font-bold text-emerald-600 uppercase tracking-wider mb-1">對帳單實領利息合計</p>
+              <p className="text-2xl font-black text-emerald-700 tabular-nums">${historySummary.totalInterestEarned.toLocaleString()}</p>
+            </div>
+            <div className="bg-indigo-50 p-5 rounded-2xl border border-indigo-100">
+              <p className="text-[11px] font-bold text-indigo-500 uppercase tracking-wider mb-1">明細總存入 (不含利息)</p>
+              <p className="text-2xl font-black text-indigo-700 tabular-nums">+${historySummary.totalDepositsIn.toLocaleString()}</p>
+            </div>
+            <div className="bg-rose-50 p-5 rounded-2xl border border-rose-100">
+              <p className="text-[11px] font-bold text-rose-500 uppercase tracking-wider mb-1">明細總支出 / 轉出</p>
+              <p className="text-2xl font-black text-rose-700 tabular-nums">-${historySummary.totalWithdrawalsOut.toLocaleString()}</p>
+            </div>
+          </div>
+
+          {/* Statement Snapshots */}
+          <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+            <div className="px-5 py-3.5 bg-slate-50/70 border-b border-slate-200 flex items-center justify-between">
+              <h3 className="text-sm font-black text-slate-700">每月銀行對帳單餘額與利息紀錄</h3>
+              <span className="text-xs text-slate-400 font-bold tabular-nums">{filteredStatements.length} 筆</span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs min-w-[700px]">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-400 bg-slate-50/30">
+                    <th className="p-3.5 font-black uppercase">月份</th>
+                    <th className="p-3.5 font-black uppercase">銀行 / 對應帳戶</th>
+                    <th className="p-3.5 font-black uppercase">對帳單名稱與摘要</th>
+                    <th className="p-3.5 font-black uppercase text-right">期末餘額</th>
+                    <th className="p-3.5 font-black uppercase text-right">本期實領利息</th>
+                    <th className="p-3.5 font-black uppercase text-center w-16">刪除</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredStatements.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="p-8 text-center text-slate-400">
+                        尚無符合條件的對帳單紀錄，請點擊右上方「Gmail 同步對帳單」匯入。
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredStatements.map(st => {
+                      const acc = accounts.find(a => a.id === st.accountId);
+                      return (
+                        <tr key={st.id} className="hover:bg-slate-50/60">
+                          <td className="p-3.5 font-mono font-bold text-slate-700 tabular-nums">{st.statementMonth}</td>
+                          <td className="p-3.5">
+                            <span className="font-bold text-slate-800">{st.bankName}</span>
+                            {acc && <span className="text-slate-500 ml-1.5">· {acc.name}</span>}
+                          </td>
+                          <td className="p-3.5 text-slate-600">
+                            <div>{st.accountLabel || '-'}</div>
+                            {st.summaryNote && <div className="text-[11px] text-slate-400">{st.summaryNote}</div>}
+                          </td>
+                          <td className="p-3.5 text-right font-mono font-black text-slate-800 tabular-nums">
+                            ${(st.endingBalance || 0).toLocaleString()}
+                          </td>
+                          <td className="p-3.5 text-right font-mono font-bold text-emerald-700 tabular-nums">
+                            {st.interestEarned > 0 ? `+$${st.interestEarned.toLocaleString()}` : '$0'}
+                          </td>
+                          <td className="p-3.5 text-center">
+                            <button
+                              onClick={() => setDeleteTarget({ type: 'bankDepositStatements', id: st.id, name: `${st.bankName} ${st.statementMonth} 對帳單` })}
+                              className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg transition-colors"
+                              title="刪除紀錄"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Itemized Deposit Transactions */}
+          <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+            <div className="px-5 py-3.5 bg-slate-50/70 border-b border-slate-200 flex items-center justify-between">
+              <h3 className="text-sm font-black text-slate-700">存提款與利息交易明細</h3>
+              <span className="text-xs text-slate-400 font-bold tabular-nums">{filteredDepositTxs.length} 筆</span>
+            </div>
+            <div className="overflow-x-auto max-h-[460px]">
+              <table className="w-full text-left border-collapse text-xs min-w-[740px]">
+                <thead className="sticky top-0 bg-slate-50 border-b border-slate-200 text-slate-400">
+                  <tr>
+                    <th className="p-3 font-black uppercase w-28">交易日期</th>
+                    <th className="p-3 font-black uppercase w-36">銀行 / 帳戶</th>
+                    <th className="p-3 font-black uppercase w-20 text-center">類型</th>
+                    <th className="p-3 font-black uppercase">摘要說明</th>
+                    <th className="p-3 font-black uppercase text-right w-28">金額</th>
+                    <th className="p-3 font-black uppercase text-right w-28">交易後餘額</th>
+                    <th className="p-3 font-black uppercase text-center w-14">刪</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredDepositTxs.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="p-8 text-center text-slate-400">
+                        尚無符合條件的交易明細。
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredDepositTxs.map(tx => {
+                      const acc = accounts.find(a => a.id === tx.accountId);
+                      const typeBadge =
+                        tx.txType === 'interest'
+                          ? 'bg-emerald-100 text-emerald-700'
+                          : tx.txType === 'deposit'
+                          ? 'bg-indigo-100 text-indigo-700'
+                          : tx.txType === 'withdrawal'
+                          ? 'bg-rose-100 text-rose-700'
+                          : 'bg-slate-100 text-slate-600';
+                      const typeLabel =
+                        tx.txType === 'interest'
+                          ? '利息'
+                          : tx.txType === 'deposit'
+                          ? '存入'
+                          : tx.txType === 'withdrawal'
+                          ? '支出'
+                          : '轉帳';
+                      return (
+                        <tr key={tx.id} className="hover:bg-slate-50/60">
+                          <td className="p-3 font-mono text-slate-600 tabular-nums">{tx.txDate}</td>
+                          <td className="p-3">
+                            <div className="font-bold text-slate-800">{tx.bankName}</div>
+                            {acc && <div className="text-[10px] text-slate-400">{acc.name}</div>}
+                          </td>
+                          <td className="p-3 text-center">
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${typeBadge}`}>
+                              {typeLabel}
+                            </span>
+                          </td>
+                          <td className="p-3 font-medium text-slate-700">
+                            {tx.description}
+                            {tx.note && <span className="text-slate-400 ml-1.5">({tx.note})</span>}
+                          </td>
+                          <td className={`p-3 text-right font-mono font-bold tabular-nums ${tx.amount >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                            {tx.amount >= 0 ? '+' : ''}{tx.amount.toLocaleString()}
+                          </td>
+                          <td className="p-3 text-right font-mono text-slate-500 tabular-nums">
+                            {tx.balanceAfter !== undefined ? `$${tx.balanceAfter.toLocaleString()}` : '-'}
+                          </td>
+                          <td className="p-3 text-center">
+                            <button
+                              onClick={() => setDeleteTarget({ type: 'bankDepositTransactions', id: tx.id, name: `${tx.txDate} ${tx.description}` })}
+                              className="p-1 text-slate-400 hover:text-rose-600"
+                              title="刪除明細"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <>
 
       {/* Summary Section */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -3841,7 +4173,14 @@ ${text}
                           </div>
                           <div>
                             <p className="font-bold text-slate-800">{acc.name}</p>
-                            <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">{acc.bankName}</p>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">{acc.bankName}</p>
+                              {acc.lastSyncedMonth && (
+                                <span className="px-1.5 py-0.2 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold tabular-nums">
+                                  已同步 {acc.lastSyncedMonth}
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </div>
                       </td>
@@ -3909,6 +4248,8 @@ ${text}
           </div>
         </div>
       ))}
+        </>
+      )}
 
       {/* AI Modal with Fallback */}
       {showAiModal && (
@@ -9777,7 +10118,7 @@ export default function App() {
       case 'dashboard': return <DashboardPage user={user} summary={summary} />;
       case 'salary': return <SalaryPage {...pageProps} showToast={showToast} />;
       case 'credit-cards': return <CreditCardPage {...pageProps} showToast={showToast} />;
-      case 'banks': return <BankPage {...pageProps} />;
+      case 'banks': return <BankPage {...pageProps} showToast={showToast} />;
       case 'stocks': return <StockPage {...pageProps} showToast={showToast} />;
       case 'insurance': return <InsurancePage {...pageProps} showToast={showToast} />;
       case 'budget': return <BudgetPage {...pageProps} showToast={showToast} />;

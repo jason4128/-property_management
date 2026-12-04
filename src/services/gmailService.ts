@@ -138,6 +138,7 @@ export const connectGmailWithGoogle = async (options?: {
 export interface BankMailRule {
   id: string;
   bankName: string;
+  senderQuery?: string;
   subjectQuery: string;
   sampleTitle: string;
   targetCardId?: string;
@@ -161,10 +162,44 @@ export interface ImportedEmailRecord {
   txCount: number;
 }
 
-export async function loadGmailSettingsFromFirestore(uid?: string): Promise<GmailBillSettingsDoc | null> {
-  const candidates = Array.from(
-    new Set([uid, '9fJCbAnrFGeaG8IAOsUcp3XeUcf2', 'default-user'].filter(Boolean) as string[])
+export interface BankDepositMailRule {
+  id: string;
+  bankName: string;
+  senderQuery: string;
+  subjectQuery: string;
+  sampleTitle: string;
+  targetAccountId?: string;
+  pdfPassword?: string;
+  enabled: boolean;
+}
+
+export interface GmailDepositSettingsDoc {
+  rules: BankDepositMailRule[];
+  fallbackPassword?: string;
+  updatedAt?: string;
+}
+
+export interface ImportedDepositEmailRecord {
+  messageId: string;
+  importedAt: string;
+  bankName: string;
+  month: string;
+  accountCount: number;
+  endingBalanceSum: number;
+  txCount: number;
+}
+
+const getConfigCandidates = (uid?: string) =>
+  Array.from(
+    new Set(
+      [uid, '7VkTK4Ty5NZ9QmbbulQzkZ5cm8N2', '9fJCbAnrFGeaG8IAOsUcp3XeUcf2', 'default-user'].filter(
+        Boolean
+      ) as string[]
+    )
   );
+
+export async function loadGmailSettingsFromFirestore(uid?: string): Promise<GmailBillSettingsDoc | null> {
+  const candidates = getConfigCandidates(uid);
 
   for (const docId of candidates) {
     try {
@@ -190,6 +225,7 @@ export async function saveGmailSettingsToFirestore(
   const cleanedRules = settings.rules.map(r => ({
     id: r.id,
     bankName: r.bankName,
+    senderQuery: r.senderQuery || '',
     subjectQuery: r.subjectQuery,
     sampleTitle: r.sampleTitle || '',
     targetCardId: r.targetCardId || '',
@@ -213,9 +249,7 @@ export async function saveGmailSettingsToFirestore(
 export async function loadImportedGmailHistory(
   uid?: string
 ): Promise<Record<string, ImportedEmailRecord>> {
-  const candidates = Array.from(
-    new Set([uid, '9fJCbAnrFGeaG8IAOsUcp3XeUcf2', 'default-user'].filter(Boolean) as string[])
-  );
+  const candidates = getConfigCandidates(uid);
   const merged: Record<string, ImportedEmailRecord> = {};
 
   for (const docId of candidates) {
@@ -260,6 +294,147 @@ export async function saveImportedGmailHistory(
   );
 }
 
+export async function loadGmailDepositSettingsFromFirestore(
+  uid?: string
+): Promise<GmailDepositSettingsDoc | null> {
+  const candidates = getConfigCandidates(uid);
+  let fallbackFromBillSettings = '';
+
+  for (const docId of candidates) {
+    try {
+      const snap = await getDoc(doc(db, 'userConfigs', docId));
+      if (snap.exists()) {
+        const data = snap.data();
+        if (!fallbackFromBillSettings && data?.gmailBillSettings?.fallbackPassword) {
+          fallbackFromBillSettings = String(data.gmailBillSettings.fallbackPassword);
+        }
+        if (data?.gmailDepositSettings && Array.isArray(data.gmailDepositSettings.rules)) {
+          const docSettings = data.gmailDepositSettings as GmailDepositSettingsDoc;
+          return {
+            ...docSettings,
+            fallbackPassword: docSettings.fallbackPassword || fallbackFromBillSettings,
+          };
+        }
+      }
+    } catch {
+      // ignore and try next candidate
+    }
+  }
+
+  if (fallbackFromBillSettings) {
+    return {
+      rules: [],
+      fallbackPassword: fallbackFromBillSettings,
+    };
+  }
+  return null;
+}
+
+export async function saveGmailDepositSettingsToFirestore(
+  uid: string | undefined,
+  settings: GmailDepositSettingsDoc
+): Promise<void> {
+  const configDocId = uid && uid !== 'default-user' ? uid : 'default-user';
+  const cleanedRules = settings.rules.map(r => ({
+    id: r.id,
+    bankName: r.bankName,
+    senderQuery: r.senderQuery || '',
+    subjectQuery: r.subjectQuery || '',
+    sampleTitle: r.sampleTitle || '',
+    targetAccountId: r.targetAccountId || '',
+    pdfPassword: r.pdfPassword || '',
+    enabled: Boolean(r.enabled),
+  }));
+
+  await setDoc(
+    doc(db, 'userConfigs', configDocId),
+    {
+      gmailDepositSettings: {
+        rules: cleanedRules,
+        fallbackPassword: settings.fallbackPassword || '',
+        updatedAt: new Date().toISOString(),
+      },
+    },
+    { merge: true }
+  );
+}
+
+export async function loadImportedDepositGmailHistory(
+  uid?: string
+): Promise<Record<string, ImportedDepositEmailRecord>> {
+  const candidates = getConfigCandidates(uid);
+  const merged: Record<string, ImportedDepositEmailRecord> = {};
+
+  for (const docId of candidates) {
+    try {
+      const snap = await getDoc(doc(db, 'userConfigs', docId));
+      if (snap.exists()) {
+        const map = snap.data()?.gmailDepositImportedEmails;
+        if (map && typeof map === 'object') {
+          Object.entries(map).forEach(([msgId, rec]: [string, any]) => {
+            if (!merged[msgId] && rec && typeof rec === 'object') {
+              merged[msgId] = rec as ImportedDepositEmailRecord;
+            }
+          });
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return merged;
+}
+
+export async function saveImportedDepositGmailHistory(
+  uid: string | undefined,
+  records: ImportedDepositEmailRecord[]
+): Promise<void> {
+  if (!records.length) return;
+  const configDocId = uid && uid !== 'default-user' ? uid : 'default-user';
+  const existing = await loadImportedDepositGmailHistory(uid);
+  const nextMap: Record<string, ImportedDepositEmailRecord> = { ...existing };
+
+  records.forEach(r => {
+    if (r.messageId) {
+      nextMap[r.messageId] = r;
+    }
+  });
+
+  await setDoc(
+    doc(db, 'userConfigs', configDocId),
+    { gmailDepositImportedEmails: nextMap },
+    { merge: true }
+  );
+}
+
+export function buildGmailSearchQuery(params: {
+  senderQuery?: string;
+  subjectQuery?: string;
+}): string {
+  const parts: string[] = [];
+  const rawSender = (params.senderQuery || '').trim();
+  const rawSubject = (params.subjectQuery || '').trim();
+
+  if (rawSender) {
+    // Allow comma or " OR " separated multiple senders; quote phrases containing spaces or CJK names
+    const senderTerms = rawSender
+      .split(/\s*,\s*|\s+OR\s+/i)
+      .map(s => s.trim().replace(/^["']|["']$/g, ''))
+      .filter(Boolean);
+    if (senderTerms.length === 1) {
+      parts.push(`from:"${senderTerms[0]}"`);
+    } else if (senderTerms.length > 1) {
+      parts.push(`from:(${senderTerms.map(t => `"${t}"`).join(' OR ')})`);
+    }
+  }
+
+  if (rawSubject) {
+    parts.push(`subject:(${rawSubject})`);
+  }
+
+  return parts.join(' ').trim();
+}
+
 export const DEFAULT_BANK_MAIL_RULES: BankMailRule[] = [
   {
     id: 'ubot',
@@ -301,6 +476,81 @@ export const DEFAULT_BANK_MAIL_RULES: BankMailRule[] = [
     bankName: '中國信託',
     subjectQuery: '中國信託信用卡電子帳單',
     sampleTitle: '中國信託信用卡電子帳單 11510',
+    enabled: true,
+  },
+];
+
+export const DEFAULT_BANK_DEPOSIT_MAIL_RULES: BankDepositMailRule[] = [
+  {
+    id: 'landbank_dep',
+    bankName: '土地銀行',
+    senderQuery: '土地銀行客戶訊息通知平台',
+    subjectQuery: '臺灣土地銀行數位存款帳戶交易明細',
+    sampleTitle: '臺灣土地銀行數位存款帳戶交易明細',
+    enabled: true,
+  },
+  {
+    id: 'huanan_dep',
+    bankName: '華南銀行',
+    senderQuery: '華南銀行綜合對帳單',
+    subjectQuery: '綜合對帳單',
+    sampleTitle: '115年10月綜合對帳單(E*******53)',
+    enabled: true,
+  },
+  {
+    id: 'scsb_dep',
+    bankName: '上海商銀',
+    senderQuery: '上海商業儲蓄銀行',
+    subjectQuery: '上海商銀 綜合對帳單',
+    sampleTitle: '2026年10月份 上海商銀PDF版綜合對帳單',
+    enabled: true,
+  },
+  {
+    id: 'bot_dep',
+    bankName: '臺灣銀行',
+    senderQuery: '臺灣銀行',
+    subjectQuery: '臺灣銀行無摺戶存款',
+    sampleTitle: '臺灣銀行無摺戶存款（含數存）對帳單2026年10月',
+    enabled: true,
+  },
+  {
+    id: 'mega_dep',
+    bankName: '兆豐銀行',
+    senderQuery: '兆豐銀行',
+    subjectQuery: '兆豐銀行對帳單',
+    sampleTitle: '兆豐銀行對帳單 2026年09月',
+    enabled: true,
+  },
+  {
+    id: 'taishin_dep',
+    bankName: '台新銀行',
+    senderQuery: '台新銀行',
+    subjectQuery: '台新銀行綜合對帳單',
+    sampleTitle: '台新銀行綜合對帳單 2026年9月份',
+    enabled: true,
+  },
+  {
+    id: 'sinopac_dep',
+    bankName: '永豐銀行',
+    senderQuery: '永豐銀行',
+    subjectQuery: '永豐銀行 電子綜合對帳單',
+    sampleTitle: '李龍傑君 永豐銀行2026年10月份電子綜合對帳單',
+    enabled: true,
+  },
+  {
+    id: 'first_dep',
+    bankName: '第一銀行',
+    senderQuery: 'fcbsms.adm@mail.firstbank.com.tw',
+    subjectQuery: '第一銀行 綜合業務對帳單',
+    sampleTitle: '第一銀行 115 年 10 月綜合業務對帳單',
+    enabled: true,
+  },
+  {
+    id: 'ubot_nnb_dep',
+    bankName: '聯邦銀行 (New New Bank)',
+    senderQuery: 'New New Bank',
+    subjectQuery: 'New New Bank 綜合對帳單',
+    sampleTitle: 'New New Bank 115年9月綜合對帳單',
     enabled: true,
   },
 ];

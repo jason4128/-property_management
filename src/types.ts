@@ -119,6 +119,41 @@ export interface BankAccount {
   atmWithdrawalDailyLimit?: number; // ATM 提領單日限額
   atmWithdrawalMonthlyLimit?: number; // ATM 提領單月限額
   isTransferOnly?: boolean; // 僅限轉帳(無法提款)
+  lastSyncedMonth?: string; // YYYY-MM 最近同步對帳單月份
+  lastSyncedAt?: string; // ISO timestamp
+}
+
+export interface BankDepositStatement {
+  id: string;
+  uid?: string;
+  accountId: string;
+  bankName: string;
+  accountLabel: string;
+  statementMonth: string; // YYYY-MM
+  statementDate?: string; // YYYY-MM-DD
+  endingBalance: number;
+  interestEarned: number;
+  interestRate?: number;
+  summaryNote?: string;
+  source?: 'gmail' | 'manual';
+  sourceMessageId?: string;
+  importedAt?: string;
+}
+
+export interface BankDepositTransaction {
+  id: string;
+  uid?: string;
+  accountId: string;
+  bankName: string;
+  statementMonth: string; // YYYY-MM
+  txDate: string; // YYYY-MM-DD
+  description: string;
+  txType: 'deposit' | 'withdrawal' | 'interest' | 'transfer';
+  amount: number; // Positive for deposit/interest, negative for withdrawal
+  balanceAfter?: number;
+  note?: string;
+  source?: 'gmail' | 'manual';
+  sourceMessageId?: string;
 }
 
 export interface Fund {

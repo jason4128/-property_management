@@ -1,6 +1,4 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import * as pdfjsLib from 'pdfjs-dist';
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {
   X,
   Mail,
@@ -24,6 +22,7 @@ import {
   ShieldCheck,
   Save,
   ListOrdered,
+  AtSign,
 } from 'lucide-react';
 import { addDoc, collection, deleteDoc, doc, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -35,12 +34,14 @@ import {
   User,
 } from '../types';
 import { genericAiCall, Type } from '../services/aiService';
+import { decryptAndExtractPdf } from '../services/pdfService';
 import {
   BankMailRule,
   DEFAULT_BANK_MAIL_RULES,
   GmailAuthExpiredError,
   GmailBillEmailMeta,
   ImportedEmailRecord,
+  buildGmailSearchQuery,
   connectGmailWithGoogle,
   fetchGmailAttachmentBytes,
   getGmailAccessToken,
@@ -51,8 +52,6 @@ import {
   searchGmailMessages,
   trySilentGmailConnect,
 } from '../services/gmailService';
-
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 const RULES_STORAGE_KEY = 'creditCardGmailRules_v1';
 
@@ -135,6 +134,7 @@ function autoMatchCardId(bankName: string, cards: CreditCard[]): string {
 function mergeRulesWithCards(baseRules: BankMailRule[], cards: CreditCard[]): BankMailRule[] {
   return baseRules.map(rule => ({
     ...rule,
+    senderQuery: rule.senderQuery || '',
     pdfPassword: rule.pdfPassword || '',
     targetCardId:
       rule.targetCardId && cards.some(c => c.id === rule.targetCardId)
@@ -189,119 +189,6 @@ function normalizeTxDate(rawDate: string | undefined, statementMonth: string): s
     }
   }
   return `${fallbackMonth}-01`;
-}
-
-async function decryptAndExtractPdf(
-  pdfBytes: Uint8Array,
-  passwordCandidates: string[]
-): Promise<{ text: string; pageImages: string[]; numPages: number }> {
-  const uniqueCandidates = Array.from(
-    new Set(passwordCandidates.map(p => (p || '').trim()).filter(Boolean))
-  );
-  const attempts: (string | undefined)[] =
-    uniqueCandidates.length > 0 ? [...uniqueCandidates, undefined] : [undefined];
-
-  let pdfDoc: pdfjsLib.PDFDocumentProxy | null = null;
-  let activeTask: pdfjsLib.PDFDocumentLoadingTask | null = null;
-  let lastPasswordError = false;
-
-  for (const pwd of attempts) {
-    let loadingTask: pdfjsLib.PDFDocumentLoadingTask | null = null;
-    try {
-      loadingTask = pdfjsLib.getDocument({
-        data: pdfBytes.slice(),
-        password: pwd,
-        verbosity: 0,
-      });
-      pdfDoc = await loadingTask.promise;
-      activeTask = loadingTask;
-      break;
-    } catch (err: any) {
-      if (loadingTask) {
-        try {
-          await loadingTask.destroy();
-        } catch {
-          // ignore
-        }
-      }
-      if (err?.name === 'PasswordException' || err?.code === 1 || err?.code === 2) {
-        lastPasswordError = true;
-        continue;
-      }
-      throw new Error(err?.message || 'PDF 檔案讀取失敗');
-    }
-  }
-
-  if (!pdfDoc) {
-    if (lastPasswordError) {
-      throw new Error(
-        uniqueCandidates.length > 0
-          ? 'PDF 密碼錯誤（請確認該銀行專屬密碼或身分證+生日規則）'
-          : '此 PDF 已加密，請先為該銀行設定解密密碼'
-      );
-    }
-    throw new Error('無法開啟 PDF 檔案');
-  }
-
-  try {
-    const numPages = pdfDoc.numPages;
-    const textPages = Math.min(numPages, 12);
-    const textChunks: string[] = [];
-
-    for (let pageNo = 1; pageNo <= textPages; pageNo++) {
-      const page = await pdfDoc.getPage(pageNo);
-      try {
-        const textContent = await page.getTextContent();
-        const pageStr = textContent.items
-          .map((item: any) => ('str' in item ? item.str : ''))
-          .join(' ')
-          .replace(/\s+/g, ' ')
-          .trim();
-        if (pageStr) {
-          textChunks.push(`[第 ${pageNo} 頁]\n${pageStr}`);
-        }
-      } catch {
-        // ignore text extraction issues on custom font encodings
-      }
-    }
-
-    const combinedText = textChunks.join('\n\n').slice(0, 22000);
-    // Render more pages as images if extracted text is sparse (custom font encoding PDFs)
-    const imagePages = combinedText.length < 1500 ? Math.min(numPages, 5) : Math.min(numPages, 3);
-    const pageImages: string[] = [];
-
-    for (let pageNo = 1; pageNo <= imagePages; pageNo++) {
-      const page = await pdfDoc.getPage(pageNo);
-      const viewport = page.getViewport({ scale: 1.65 });
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.ceil(viewport.width);
-      canvas.height = Math.ceil(viewport.height);
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        await page.render({ canvasContext: ctx, viewport, canvas } as any).promise;
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.84);
-        const base64 = dataUrl.split(',')[1];
-        if (base64) {
-          pageImages.push(base64);
-        }
-      }
-    }
-
-    return {
-      text: combinedText,
-      pageImages,
-      numPages,
-    };
-  } finally {
-    try {
-      await pdfDoc.cleanup();
-      await activeTask?.destroy();
-    } catch {
-      // ignore cleanup error
-    }
-  }
 }
 
 async function parseStatementWithGemini(params: {
@@ -465,6 +352,7 @@ export const GmailBillImportModal: React.FC<GmailBillImportModalProps> = ({
   const [rules, setRules] = useState<BankMailRule[]>(() => loadLocalRuleMetadata(cards));
   const [visiblePasswords, setVisiblePasswords] = useState<Record<string, boolean>>({});
   const [newRuleBank, setNewRuleBank] = useState('');
+  const [newRuleSender, setNewRuleSender] = useState('');
   const [newRuleQuery, setNewRuleQuery] = useState('');
   const [newRulePassword, setNewRulePassword] = useState('');
 
@@ -640,7 +528,9 @@ export const GmailBillImportModal: React.FC<GmailBillImportModalProps> = ({
       return;
     }
 
-    const activeRules = rules.filter(r => r.enabled && r.subjectQuery.trim());
+    const activeRules = rules.filter(
+      r => r.enabled && ((r.senderQuery || '').trim() || r.subjectQuery.trim())
+    );
     if (activeRules.length === 0) {
       setErrorMsg('請至少啟用一個銀行信件搜尋規則。');
       return;
@@ -655,8 +545,11 @@ export const GmailBillImportModal: React.FC<GmailBillImportModalProps> = ({
       const collected: MatchedEmailItem[] = [];
 
       for (const rule of activeRules) {
-        const cleanQuery = rule.subjectQuery.trim();
-        const gmailQuery = `subject:(${cleanQuery})`;
+        const gmailQuery = buildGmailSearchQuery({
+          senderQuery: rule.senderQuery,
+          subjectQuery: rule.subjectQuery,
+        });
+        if (!gmailQuery) continue;
         const emails = await searchGmailMessages(token, gmailQuery, maxPerBank);
 
         for (const email of emails) {
@@ -972,14 +865,15 @@ export const GmailBillImportModal: React.FC<GmailBillImportModalProps> = ({
   };
 
   const handleAddCustomRule = () => {
-    if (!newRuleBank.trim() || !newRuleQuery.trim()) return;
+    if (!newRuleBank.trim() || (!newRuleSender.trim() && !newRuleQuery.trim())) return;
     const next: BankMailRule[] = [
       ...rules,
       {
         id: `custom_${Date.now()}`,
         bankName: newRuleBank.trim(),
+        senderQuery: newRuleSender.trim(),
         subjectQuery: newRuleQuery.trim(),
-        sampleTitle: newRuleQuery.trim(),
+        sampleTitle: newRuleQuery.trim() || newRuleSender.trim(),
         targetCardId: autoMatchCardId(newRuleBank.trim(), cards),
         pdfPassword: newRulePassword.trim(),
         enabled: true,
@@ -987,6 +881,7 @@ export const GmailBillImportModal: React.FC<GmailBillImportModalProps> = ({
     ];
     updateLocalRules(next);
     setNewRuleBank('');
+    setNewRuleSender('');
     setNewRuleQuery('');
     setNewRulePassword('');
   };
@@ -1204,12 +1099,17 @@ export const GmailBillImportModal: React.FC<GmailBillImportModalProps> = ({
             {showRuleEditor && (
               <div className="p-4 bg-white border-t border-slate-200 space-y-3">
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-xs">
+                  <table className="w-full text-left border-collapse text-xs min-w-[860px]">
                     <thead>
                       <tr className="border-b border-slate-200 text-slate-500">
                         <th className="py-2 pr-2 w-10 text-center">啟用</th>
                         <th className="py-2 px-2 w-24">銀行</th>
-                        <th className="py-2 px-2 w-48">該銀行 PDF 密碼</th>
+                        <th className="py-2 px-2 w-40">該銀行 PDF 密碼</th>
+                        <th className="py-2 px-2 w-44">
+                          <span className="inline-flex items-center gap-1 text-indigo-700">
+                            <AtSign size={12} /> 寄件者篩選 (選填)
+                          </span>
+                        </th>
                         <th className="py-2 px-2">信件標題搜尋關鍵字</th>
                         <th className="py-2 px-2 w-44">寫入對應信用卡</th>
                         <th className="py-2 pl-2 w-10 text-center">刪除</th>
@@ -1282,6 +1182,21 @@ export const GmailBillImportModal: React.FC<GmailBillImportModalProps> = ({
                             <td className="py-2 px-2">
                               <input
                                 type="text"
+                                value={rule.senderQuery || ''}
+                                onChange={e =>
+                                  updateLocalRules(
+                                    rules.map(r =>
+                                      r.id === rule.id ? { ...r, senderQuery: e.target.value } : r
+                                    )
+                                  )
+                                }
+                                placeholder="選填：寄件者名稱或 Email"
+                                className="w-full bg-indigo-50/30 border border-slate-200 rounded-lg px-2 py-1.5 text-slate-700 outline-none focus:border-indigo-500 focus:bg-white"
+                              />
+                            </td>
+                            <td className="py-2 px-2">
+                              <input
+                                type="text"
                                 value={rule.subjectQuery}
                                 onChange={e =>
                                   updateLocalRules(
@@ -1293,7 +1208,7 @@ export const GmailBillImportModal: React.FC<GmailBillImportModalProps> = ({
                                 className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700"
                               />
                               {rule.sampleTitle && (
-                                <div className="text-[11px] text-slate-400 mt-0.5 truncate max-w-[240px]">
+                                <div className="text-[11px] text-slate-400 mt-0.5 truncate max-w-[220px]">
                                   範本：{rule.sampleTitle}
                                 </div>
                               )}
@@ -1336,13 +1251,13 @@ export const GmailBillImportModal: React.FC<GmailBillImportModalProps> = ({
                 </div>
 
                 {/* Add custom rule */}
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-2 border-t border-slate-100">
+                <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-2 pt-2 border-t border-slate-100">
                   <input
                     type="text"
                     value={newRuleBank}
                     onChange={e => setNewRuleBank(e.target.value)}
                     placeholder="新增銀行名稱（如：富邦）"
-                    className="sm:w-32 bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-bold outline-none focus:border-indigo-500"
+                    className="lg:w-32 bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-bold outline-none focus:border-indigo-500"
                   />
                   <input
                     type="password"
@@ -1350,7 +1265,14 @@ export const GmailBillImportModal: React.FC<GmailBillImportModalProps> = ({
                     onChange={e => setNewRulePassword(e.target.value)}
                     placeholder="該銀行 PDF 密碼"
                     autoComplete="off"
-                    className="sm:w-40 bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-mono outline-none focus:border-indigo-500"
+                    className="lg:w-36 bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-mono outline-none focus:border-indigo-500"
+                  />
+                  <input
+                    type="text"
+                    value={newRuleSender}
+                    onChange={e => setNewRuleSender(e.target.value)}
+                    placeholder="寄件者篩選（選填）"
+                    className="lg:w-44 bg-indigo-50/30 border border-slate-200 rounded-lg px-3 py-1.5 text-xs outline-none focus:border-indigo-500"
                   />
                   <input
                     type="text"
