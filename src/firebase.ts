@@ -13,4 +13,7 @@ try {
 }
 
 export const auth = authInstance;
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db = getFirestore(
+  app,
+  firebaseConfig.firestoreDatabaseId || 'ai-studio-a537b000-3c00-46c0-981c-7d34e6b7e53b'
+);

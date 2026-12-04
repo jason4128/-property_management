@@ -24,6 +24,7 @@ export interface SalaryRecord {
   civilServiceInsurance: number; // 公保費
   healthInsurance: number; // 健保費
   pensionFund: number; // 退撫離職金
+  supplementaryHealthInsurance?: number; // 二代健保補充保費
   otherDeduction: number; // 其他(支)
   withholdingTax?: number; // 扣繳稅額
   
@@ -64,6 +65,37 @@ export interface CreditCardBill {
   isPaid?: boolean;
 }
 
+export const SPENDING_CATEGORIES = [
+  '餐飲美食',
+  '生鮮日用',
+  '交通加油',
+  '網購百貨',
+  '電信水電',
+  '旅遊住宿',
+  '醫療保健',
+  '娛樂訂閱',
+  '保險稅費',
+  '其他消費',
+] as const;
+
+export type SpendingCategory = (typeof SPENDING_CATEGORIES)[number];
+
+export interface CreditCardTransaction {
+  id: string;
+  uid?: string;
+  cardId: string;
+  bankName: string;
+  statementMonth: string; // YYYY-MM (belongs to which statement period)
+  txDate: string; // YYYY-MM-DD (transaction date)
+  merchant: string;
+  category: string;
+  amount: number;
+  currency?: string;
+  note?: string;
+  source?: 'gmail' | 'manual' | 'pdf';
+  sourceMessageId?: string;
+}
+
 export interface BankAccount {
   id: string;
   uid?: string;
@@ -92,11 +124,21 @@ export interface BankAccount {
 export interface Fund {
   id: string;
   uid?: string;
+  code?: string;
   name: string;
   cost: number;
   currentValue: number;
   units: number;
   source?: string;
+  currency?: string;
+  nav?: number;
+  navDate?: string;
+  exchangeRate?: number;
+  originalValue?: number;
+  originalCost?: number;
+  roiWithDividend?: number;
+  accumulatedDividend?: number;
+  statementDate?: string;
 }
 
 export interface TaxBracket {
@@ -172,6 +214,10 @@ export interface Stock {
   expectedDividendPerShare?: number; // 預估每股股利 (TWD 或 USD depending on market, 但主打台股)
   dividendRatio54C?: number; // 54C 占比 (0-100)
   dividendFrequency?: string; // 年配, 半年配, 季配, 月配
+  statementDate?: string; // 對帳單截止日 (YYYY/MM/DD)
+  lastPeriodValue?: number; // 上期市值 (USD)
+  estAnnualIncome?: number; // 對帳單預估年配息 (USD)
+  portfolioWeight?: number; // 佔投資組合比例 (%)
 }
 
 export interface Budget {

@@ -58,7 +58,8 @@ import {
   CalendarRange,
   Sun,
   Moon,
-  Menu
+  Menu,
+  Mail
 } from 'lucide-react';
 import { 
   askChildBudgetAdvisor, 
@@ -76,6 +77,7 @@ import {
   SalaryRecord, 
   CreditCard, 
   CreditCardBill,
+  CreditCardTransaction,
   BankAccount, 
   Fund, 
   Stock, 
@@ -93,7 +95,9 @@ import {
 import { 
   BASIC_PAY_TABLE, 
   PROFESSIONAL_ALLOWANCE_TABLE, 
-  calculateExpectedDeductions 
+  calculateExpectedDeductions,
+  getHealthInsuranceGrade,
+  calculateSupplementaryHealthInsurance
 } from './salaryTable';
 import { MockTradingPage } from './components/MockTradingPage';
 import { ChildcarePlanner } from './components/ChildcarePlanner';
@@ -105,6 +109,11 @@ import { InsuranceAnalysisPresentation } from './components/InsuranceAnalysisPre
 import { InsuranceUploadModal } from './components/InsuranceUploadModal';
 import { InsuranceCatalogView } from './components/InsuranceCatalogView';
 import { LongTermFinancialPlanner } from './components/LongTermFinancialPlanner';
+import { FundStatementModal } from './components/FundStatementModal';
+import { FirstradeStatementModal } from './components/FirstradeStatementModal';
+import { GmailBillImportModal } from './components/GmailBillImportModal';
+import { CreditCardSpendingAnalysis } from './components/CreditCardSpendingAnalysis';
+import { GMAIL_SCOPES, setGmailAccessToken, clearGmailAccessToken } from './services/gmailService';
 import { DEFAULT_INSURANCE_PROFILES, BABY_SAMPLE_POLICIES } from './data/insuranceConstants';
 import { InsuranceProfile } from './types';
 
@@ -1183,7 +1192,8 @@ const WifeSalaryPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget
   );
 };
 
-const SalaryPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (target: any) => void }) => {
+const SalaryPage = ({ user, setDeleteTarget, showToast }: { user: User, setDeleteTarget: (target: any) => void, showToast?: (msg: string) => void }) => {
+  const currentCalendarYear = new Date().getFullYear().toString();
   const [subTab, setSubTab] = useState<'mine' | 'wife'>('mine');
   const [records, setRecords] = useState<SalaryRecord[]>([]);
   const [isAdding, setIsAdding] = useState(false);
@@ -1203,8 +1213,17 @@ const SalaryPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (t
   });
   const [showYearlySuccess, setShowYearlySuccess] = useState(false);
   
-  const [selectedYear, setSelectedYear] = useState<string>("all");
+  const [selectedYear, setSelectedYear] = useState<string>(currentCalendarYear);
   const [showChart, setShowChart] = useState(false);
+
+  const availableYears = React.useMemo(() => {
+    const yearSet = new Set<string>([currentCalendarYear]);
+    records.forEach(r => {
+      const y = r.date?.split('-')[0];
+      if (y) yearSet.add(y);
+    });
+    return Array.from(yearSet).sort((a, b) => b.localeCompare(a));
+  }, [records, currentCalendarYear]);
 
   const yearlyData = React.useMemo(() => {
     if (records.length === 0) return [];
@@ -1220,7 +1239,7 @@ const SalaryPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (t
         };
       }
       const totalIncome = (r.basicPay || 0) + (r.professionalAllowance || 0) + (r.medicalIncentive || 0) + (r.overtimePay || 0) + (r.yearEndBonus || 0) + (r.performanceBonus || 0) + (r.otherIncome || 0);
-      const totalDeduction = (r.civilServiceInsurance || 0) + (r.healthInsurance || 0) + (r.pensionFund || 0) + (r.otherDeduction || 0) + (r.withholdingTax || 0);
+      const totalDeduction = (r.civilServiceInsurance || 0) + (r.healthInsurance || 0) + (r.pensionFund || 0) + (r.supplementaryHealthInsurance || 0) + (r.otherDeduction || 0) + (r.withholdingTax || 0);
       
       acc[year]['實領薪資'] += (totalIncome - totalDeduction);
       acc[year]['固定月薪(含加給/獎勵)'] += (r.basicPay || 0) + (r.professionalAllowance || 0) + (r.medicalIncentive || 0);
@@ -1255,7 +1274,9 @@ const SalaryPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (t
     civilServiceInsurance: 0,
     healthInsurance: 0,
     pensionFund: 0,
+    supplementaryHealthInsurance: 0,
     otherDeduction: 0,
+    withholdingTax: 0,
   });
 
   useEffect(() => {
@@ -1287,8 +1308,13 @@ const SalaryPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (t
   }, [user.uid]);
 
   const handleManualAddClick = () => {
-    if (records.length > 0) {
-      const sortedRecords = [...records].sort((a, b) => b.date.localeCompare(a.date));
+    const yearRecords = selectedYear === 'all'
+      ? records
+      : records.filter(r => r.date.startsWith(`${selectedYear}-`));
+    const sourceRecords = yearRecords.length > 0 ? yearRecords : records;
+
+    if (sourceRecords.length > 0) {
+      const sortedRecords = [...sourceRecords].sort((a, b) => b.date.localeCompare(a.date));
       const latestRecord = sortedRecords[0];
       const [year, month] = latestRecord.date.split('-');
       let nextMonth = parseInt(month, 10) + 1;
@@ -1308,11 +1334,13 @@ const SalaryPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (t
         performanceBonus: 0,
         overtimePay: 0,
         otherIncome: 0,
-        retroactivePay: 0
+        retroactivePay: 0,
+        supplementaryHealthInsurance: 0
       });
     } else {
+      const targetYear = selectedYear === 'all' ? currentCalendarYear : selectedYear;
       setNewRecord({
-        date: new Date().toISOString().slice(0, 7),
+        date: `${targetYear}-01`,
         rank: '',
         salaryPoint: 0,
         basicPay: 0,
@@ -1328,7 +1356,9 @@ const SalaryPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (t
         civilServiceInsurance: 0,
         healthInsurance: 0,
         pensionFund: 0,
-        otherDeduction: 0
+        supplementaryHealthInsurance: 0,
+        otherDeduction: 0,
+        withholdingTax: 0
       });
     }
     setIsAdding(true);
@@ -1336,11 +1366,55 @@ const SalaryPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (t
 
   const handleAdd = async () => {
     try {
+      const dateStr = (newRecord.date || new Date().toISOString().slice(0, 7)).trim();
+      const [targetYear, targetMonth] = dateStr.split('-');
       const record = {
         ...newRecord,
+        date: dateStr,
+        supplementaryHealthInsurance: Number(newRecord.supplementaryHealthInsurance || 0),
         uid: user.uid,
       };
-      await addDoc(collection(db, 'salaryRecords'), record);
+
+      if (targetYear && targetMonth === '01') {
+        const batch = writeBatch(db);
+        const existingDates = new Set(records.map(r => r.date));
+
+        const janRef = doc(collection(db, 'salaryRecords'));
+        batch.set(janRef, record);
+
+        let generatedCount = 0;
+        for (let m = 2; m <= 12; m++) {
+          const monthStr = `${targetYear}-${String(m).padStart(2, '0')}`;
+          if (!existingDates.has(monthStr)) {
+            const monthRef = doc(collection(db, 'salaryRecords'));
+            batch.set(monthRef, {
+              ...record,
+              date: monthStr,
+              yearEndBonus: 0,
+              performanceBonus: 0,
+              overtimePay: 0,
+              otherIncome: 0,
+              retroactivePay: 0,
+              supplementaryHealthInsurance: 0,
+            });
+            generatedCount++;
+          }
+        }
+
+        await batch.commit();
+        setSelectedYear(targetYear);
+        const rocYear = Number(targetYear) - 1911;
+        showToast?.(
+          generatedCount > 0
+            ? `已新增民國 ${rocYear} 年 1 月並自動產生 2～12 月（共 ${generatedCount} 筆）`
+            : `已新增民國 ${rocYear} 年 1 月薪資紀錄`
+        );
+      } else {
+        await addDoc(collection(db, 'salaryRecords'), record);
+        if (targetYear) setSelectedYear(targetYear);
+        showToast?.('已新增薪資紀錄');
+      }
+
       setIsAdding(false);
     } catch (error) {
       handleFirestoreError(error, OperationType.CREATE, 'salaryRecords');
@@ -1372,6 +1446,55 @@ const SalaryPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (t
     setEditValue(value);
   };
 
+  // 按年度計算每月累計獎金 (每月獎金 + 年終 + 考績) 與二代健保補充保費 (2.11%)
+  const supplementaryByRecordId = React.useMemo(() => {
+    const map: Record<string, {
+      monthBonus: number;
+      cumulativeBonus: number;
+      bonusLimit: number;
+      feeBase: number;
+      expectedSupplementary: number;
+      healthGrade: number;
+    }> = {};
+
+    const groupedByYear = records.reduce((acc, r) => {
+      const y = r.date?.split('-')[0] || '';
+      if (!acc[y]) acc[y] = [];
+      acc[y].push(r);
+      return acc;
+    }, {} as Record<string, SalaryRecord[]>);
+
+    Object.values(groupedByYear).forEach(yearList => {
+      const sorted = [...yearList].sort((a, b) => a.date.localeCompare(b.date));
+      let cumulativeBonus = 0;
+
+      sorted.forEach(r => {
+        const rocYear = toROCDate(r.date).split('-')[0];
+        const standard = yearlyStandards.find(s => s.year === rocYear);
+        const expectedBasicPay = r.expectedBasicPay ?? (standard?.basicPay || 0);
+        const expectedProfessionalAllowance = r.expectedProfessionalAllowance ?? (standard?.professionalAllowance || 0);
+        const deductionBaseBasicPay = expectedBasicPay > 0 ? expectedBasicPay : (r.basicPay || 0);
+        const deductionBaseAllowance = expectedProfessionalAllowance > 0 ? expectedProfessionalAllowance : (r.professionalAllowance || 0);
+        const healthGrade = getHealthInsuranceGrade(deductionBaseBasicPay + deductionBaseAllowance);
+
+        const monthBonus = (r.medicalIncentive || 0) + (r.yearEndBonus || 0) + (r.performanceBonus || 0);
+        cumulativeBonus += monthBonus;
+
+        const supp = calculateSupplementaryHealthInsurance(healthGrade, cumulativeBonus, monthBonus);
+        map[r.id] = {
+          monthBonus,
+          cumulativeBonus,
+          bonusLimit: supp.bonusLimit,
+          feeBase: supp.feeBase,
+          expectedSupplementary: supp.supplementaryPremium,
+          healthGrade
+        };
+      });
+    });
+
+    return map;
+  }, [records, yearlyStandards]);
+
   const calculateDifference = (record: SalaryRecord) => {
     const rocYear = toROCDate(record.date).split('-')[0];
     const standard = yearlyStandards.find(s => s.year === rocYear);
@@ -1379,28 +1502,41 @@ const SalaryPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (t
     // Priority: 
     // 1. Manually entered expected value on the record itself
     // 2. Yearly standard defined by the user
-    // 3. Fallback to 0 if neither is set (user requested no auto-calculation)
+    // 3. Fallback to 0 if neither is set (user requested no auto-calculation for expected salary)
     const expectedBasicPay = record.expectedBasicPay ?? (standard?.basicPay || 0);
     const expectedProfessionalAllowance = record.expectedProfessionalAllowance ?? (standard?.professionalAllowance || 0);
+    const hasExpectedSalary = expectedBasicPay > 0 || expectedProfessionalAllowance > 0;
     
-    // Deductions are always calculated based on the expected basic pay and professional allowance
-    const expectedDeductions = calculateExpectedDeductions(expectedBasicPay, expectedProfessionalAllowance);
+    // 公保、健保、退撫比對基準：若有設定「應領本俸/加給」則以應領為基準；若尚未設定，則直接以「該筆實際本俸/加給」自動核對公保與健保應扣額度
+    const deductionBaseBasicPay = expectedBasicPay > 0 ? expectedBasicPay : (record.basicPay || 0);
+    const deductionBaseAllowance = expectedProfessionalAllowance > 0 ? expectedProfessionalAllowance : (record.professionalAllowance || 0);
+    const expectedDeductions = calculateExpectedDeductions(deductionBaseBasicPay, deductionBaseAllowance);
+    const deductionHealthGrade = getHealthInsuranceGrade(deductionBaseBasicPay + deductionBaseAllowance);
     
-    const basicPayDiff = record.basicPay - expectedBasicPay;
-    const allowanceDiff = record.professionalAllowance - expectedProfessionalAllowance;
-    const insuranceDiff = record.civilServiceInsurance - expectedDeductions.civilServiceInsurance;
-    const healthDiff = record.healthInsurance - expectedDeductions.healthInsurance;
-    const pensionDiff = record.pensionFund - expectedDeductions.pensionFund;
+    const suppInfo = supplementaryByRecordId[record.id];
+    const expectedSupplementary = suppInfo?.expectedSupplementary || 0;
+    const cumulativeBonus = suppInfo?.cumulativeBonus || 0;
+    const bonusLimit = suppInfo?.bonusLimit || (deductionHealthGrade * 4);
+    const feeBase = suppInfo?.feeBase || 0;
+
+    const basicPayDiff = expectedBasicPay > 0 ? (record.basicPay || 0) - expectedBasicPay : 0;
+    const allowanceDiff = expectedProfessionalAllowance > 0 ? (record.professionalAllowance || 0) - expectedProfessionalAllowance : 0;
+    const insuranceDiff = (record.civilServiceInsurance || 0) - expectedDeductions.civilServiceInsurance;
+    const healthDiff = (record.healthInsurance || 0) - expectedDeductions.healthInsurance;
+    const pensionDiff = (record.pensionFund || 0) - expectedDeductions.pensionFund;
+    const supplementaryDiff = (record.supplementaryHealthInsurance || 0) - expectedSupplementary;
     
     // Total diff = (Expected Net) - (Actual Net)
-    // Positive means the user is owed money (追領)
-    // Negative means the user was overpaid (追扣)
-    const actualIncome = record.basicPay + record.professionalAllowance;
+    // Positive means the user is owed money (追領: 少領薪資或多扣保費)
+    // Negative means the user was overpaid (追扣: 多領薪資或少扣保費)
+    const actualIncome = (record.basicPay || 0) + (record.professionalAllowance || 0);
     const expectedIncome = expectedBasicPay + expectedProfessionalAllowance;
-    const actualDeductions = record.civilServiceInsurance + record.healthInsurance + record.pensionFund;
-    const expectedDeductionsTotal = expectedDeductions.civilServiceInsurance + expectedDeductions.healthInsurance + expectedDeductions.pensionFund;
+    const actualDeductions = (record.civilServiceInsurance || 0) + (record.healthInsurance || 0) + (record.pensionFund || 0) + (record.supplementaryHealthInsurance || 0);
+    const expectedDeductionsTotal = expectedDeductions.civilServiceInsurance + expectedDeductions.healthInsurance + expectedDeductions.pensionFund + expectedSupplementary;
     
-    const totalDiff = (expectedIncome - expectedDeductionsTotal) - (actualIncome - actualDeductions);
+    const totalDiff = hasExpectedSalary
+      ? (expectedIncome - expectedDeductionsTotal) - (actualIncome - actualDeductions)
+      : actualDeductions - expectedDeductionsTotal;
     
     return {
       basicPayDiff,
@@ -1408,17 +1544,26 @@ const SalaryPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (t
       insuranceDiff,
       healthDiff,
       pensionDiff,
+      supplementaryDiff,
+      expectedSupplementary,
+      cumulativeBonus,
+      bonusLimit,
+      feeBase,
       totalDiff,
       expectedBasicPay,
       expectedProfessionalAllowance,
-      expectedDeductions
+      expectedDeductions,
+      deductionBaseBasicPay,
+      deductionHealthGrade
     };
   };
 
-  const totalOwed = records.reduce((sum, r) => {
-    const diff = calculateDifference(r);
-    return sum + (diff ? diff.totalDiff : 0);
-  }, 0);
+  const totalOwed = records
+    .filter(r => selectedYear === "all" || r.date.startsWith(selectedYear))
+    .reduce((sum, r) => {
+      const diff = calculateDifference(r);
+      return sum + (diff ? diff.totalDiff : 0);
+    }, 0);
 
   const fillExpectedValues = () => {
     if (!newRecord.rank || !newRecord.salaryPoint) return;
@@ -1446,15 +1591,41 @@ const SalaryPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (t
         mimeType: aiFileData?.type
       });
       
+      let importedYear = "";
       for (const res of results) {
+        const normalizedDate = res.date ? fromROCDate(res.date) : new Date().toISOString().slice(0, 7);
+        const [resYear, resMonth] = normalizedDate.split('-');
+        if (resYear) importedYear = resYear;
+
         const record = {
           ...res,
-          date: res.date ? fromROCDate(res.date) : new Date().toISOString().slice(0, 7),
+          date: normalizedDate,
+          supplementaryHealthInsurance: Number((res as any).supplementaryHealthInsurance || 0),
           uid: user.uid,
         };
-        await addDoc(collection(db, 'salaryRecords'), record);
+
+        if (results.length === 1 && resYear && resMonth === '01' && !records.some(r => r.date.startsWith(`${resYear}-`))) {
+          const batch = writeBatch(db);
+          batch.set(doc(collection(db, 'salaryRecords')), record);
+          for (let m = 2; m <= 12; m++) {
+            batch.set(doc(collection(db, 'salaryRecords')), {
+              ...record,
+              date: `${resYear}-${String(m).padStart(2, '0')}`,
+              yearEndBonus: 0,
+              performanceBonus: 0,
+              overtimePay: 0,
+              otherIncome: 0,
+              retroactivePay: 0,
+              supplementaryHealthInsurance: 0,
+            });
+          }
+          await batch.commit();
+        } else {
+          await addDoc(collection(db, 'salaryRecords'), record);
+        }
       }
-      
+
+      if (importedYear) setSelectedYear(importedYear);
       setIsAIModalOpen(false);
       setAiInput("");
       setAiFileData(null);
@@ -1536,7 +1707,7 @@ const SalaryPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (t
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 min-w-0 w-full">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex flex-col gap-4">
           <h2 className="text-2xl font-bold text-slate-800">薪資記錄</h2>
@@ -1565,15 +1736,12 @@ const SalaryPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (t
                 value={selectedYear}
                 onChange={(e) => setSelectedYear(e.target.value)}
               >
-                <option value="all">全部</option>
-                {Array.from(new Set(records.map(r => r.date.split('-')[0])))
-                  .sort((a, b) => b.localeCompare(a))
-                  .map(year => (
-                    <option key={year} value={year}>
-                      {year} (民國 {Number(year) - 1911} 年)
-                    </option>
-                  ))
-                }
+                {availableYears.map(year => (
+                  <option key={year} value={year}>
+                    {year} (民國 {Number(year) - 1911} 年)
+                  </option>
+                ))}
+                <option value="all">全部年度</option>
               </select>
             </div>
             <button 
@@ -1703,15 +1871,17 @@ const SalaryPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (t
         <motion.div 
           initial={{ opacity: 0, y: -10 }}
           animate={{ opacity: 1, y: 0 }}
-          className="bg-rose-50 border border-rose-200 p-4 rounded-xl flex flex-col md:flex-row justify-between items-center gap-4"
+          className="bg-rose-50 border border-rose-200 p-4 rounded-xl flex flex-col md:flex-row justify-between items-start md:items-center gap-4 w-full"
         >
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 bg-rose-100 text-rose-600 rounded-full flex items-center justify-center">
-              <BarChart3 size={24} />
+          <div className="flex items-start sm:items-center gap-3 flex-1 min-w-0">
+            <div className="w-10 h-10 sm:w-12 sm:h-12 bg-rose-100 text-rose-600 rounded-full flex items-center justify-center shrink-0">
+              <BarChart3 size={22} />
             </div>
-            <div>
+            <div className="min-w-0">
               <h3 className="font-bold text-rose-800">薪資比對模式已開啟</h3>
-              <p className="text-sm text-rose-600">系統將根據您設定的「年度應領薪資」或「單筆應領金額」進行比對。</p>
+              <p className="text-xs sm:text-sm text-rose-600">
+                自動核對「應領薪資」與各項扣繳：公保依本俸（7.22% × 自付 35%）、退撫依本俸（× 2 × 15% × 自付 35%）、健保依「本俸 + 專業加給」對應 115 年起級距（5.17% × 自付 30%），補充保費依當年度累計獎金超過「健保投保金額 × 4 倍」部分按 2.11% 計算。
+              </p>
               <button 
                 onClick={() => setIsYearlyModalOpen(true)}
                 className="mt-1 text-xs font-bold text-rose-700 hover:text-rose-900 flex items-center gap-1 underline underline-offset-2"
@@ -1720,9 +1890,9 @@ const SalaryPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (t
               </button>
             </div>
           </div>
-          <div className="text-right">
-            <p className="text-sm text-rose-600 font-medium">累計差額 (應追領/追扣)</p>
-            <p className={`text-2xl font-black ${(totalOwed || 0) > 0 ? 'text-emerald-600' : (totalOwed || 0) < 0 ? 'text-rose-600' : 'text-slate-400'}`}>
+          <div className="text-left md:text-right shrink-0 w-full md:w-auto pt-2 md:pt-0 border-t md:border-t-0 border-rose-200/70">
+            <p className="text-xs sm:text-sm text-rose-600 font-medium">累計差額 (應追領/追扣)</p>
+            <p className={`text-xl sm:text-2xl font-black tabular-nums ${(totalOwed || 0) > 0 ? 'text-emerald-600' : (totalOwed || 0) < 0 ? 'text-rose-600' : 'text-slate-400'}`}>
               {(totalOwed || 0) > 0 ? `+${(totalOwed || 0).toLocaleString()}` : (totalOwed || 0).toLocaleString()} 元
             </p>
           </div>
@@ -1978,6 +2148,11 @@ const SalaryPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (t
                 value={newRecord.date ?? ""}
                 onChange={e => setNewRecord({...newRecord, date: e.target.value})}
               />
+              {newRecord.date?.endsWith('-01') && (
+                <p className="mt-1 text-[11px] font-medium text-indigo-600">
+                  輸入 1 月份儲存時，將自動產生該年度 2～12 月固定薪資紀錄（不重複覆蓋已存在月份）。
+                </p>
+              )}
             </div>
             <div>
               <label className="block text-sm font-bold text-slate-700">職等階</label>
@@ -2064,7 +2239,7 @@ const SalaryPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (t
                 />
               </div>
             </div>
-            <p className="text-[10px] text-rose-400 italic">※ 公保、健保、退撫之應扣金額將根據此處設定的「應領本薪」自動計算。</p>
+            <p className="text-[10px] text-rose-400 italic">※ 公保與退撫將根據「應領本薪」、健保將根據「應領本薪 + 應領專業加給」對應 115 年起健保級距表自動計算應扣額。</p>
           </div>
 
           <div className="space-y-4">
@@ -2182,12 +2357,24 @@ const SalaryPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (t
               <h4 className="font-bold text-rose-700">支出項目 (Deductions)</h4>
               <button 
                 onClick={() => {
-                  const deductions = calculateExpectedDeductions(newRecord.basicPay || 0, newRecord.professionalAllowance || 0);
+                  const basic = newRecord.basicPay || 0;
+                  const allowance = newRecord.professionalAllowance || 0;
+                  const deductions = calculateExpectedDeductions(basic, allowance);
+                  const healthGrade = getHealthInsuranceGrade(basic + allowance);
+                  const dateStr = newRecord.date || "";
+                  const targetYear = dateStr.split('-')[0];
+                  const priorBonus = records
+                    .filter(r => targetYear && r.date.startsWith(`${targetYear}-`) && r.date < dateStr)
+                    .reduce((sum, r) => sum + (r.medicalIncentive || 0) + (r.yearEndBonus || 0) + (r.performanceBonus || 0), 0);
+                  const currentBonus = (newRecord.medicalIncentive || 0) + (newRecord.yearEndBonus || 0) + (newRecord.performanceBonus || 0);
+                  const supp = calculateSupplementaryHealthInsurance(healthGrade, priorBonus + currentBonus, currentBonus);
+
                   setNewRecord({
                     ...newRecord,
                     civilServiceInsurance: deductions.civilServiceInsurance,
                     healthInsurance: deductions.healthInsurance,
-                    pensionFund: deductions.pensionFund
+                    pensionFund: deductions.pensionFund,
+                    supplementaryHealthInsurance: supp.supplementaryPremium
                   });
                 }}
                 className="text-xs bg-rose-50 text-rose-600 px-2 py-1 rounded border border-rose-200 hover:bg-rose-100 transition-colors"
@@ -2196,7 +2383,7 @@ const SalaryPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (t
               </button>
             </div>
             <div className="text-[10px] text-slate-400 mb-2">
-              註：試算結果為自付部分（公保/退撫 35%，健保 30%），其餘由政府支出。
+              註：公保依本俸（7.22% × 自付 35%）、退撫依本俸（2倍 × 15% × 自付 35%）、健保依「本俸 + 專業加給」對應 115 年起投保級距（5.17% × 自付 30%），補充保費依當年度累計獎金超過投保金額 4 倍部分按 2.11% 試算。
             </div>
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               <div>
@@ -2235,6 +2422,19 @@ const SalaryPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (t
                   onChange={e => {
                     const val = e.target.value.replace(/[^\d]/g, '');
                     setNewRecord({...newRecord, pensionFund: val === "" ? 0 : Number(val)});
+                  }}
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-600">補充保費 (2.11%)</label>
+                <input 
+                  type="text" 
+                  inputMode="numeric"
+                  className="w-full mt-1 p-2 border rounded-md"
+                  value={!newRecord.supplementaryHealthInsurance ? "" : newRecord.supplementaryHealthInsurance}
+                  onChange={e => {
+                    const val = e.target.value.replace(/[^\d]/g, '');
+                    setNewRecord({...newRecord, supplementaryHealthInsurance: val === "" ? 0 : Number(val)});
                   }}
                 />
               </div>
@@ -2284,42 +2484,43 @@ const SalaryPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (t
         </motion.div>
       )}
 
-      <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-x-auto">
-        <table className="w-full text-left border-collapse min-w-[1000px] text-xs">
+      <div className="bg-white rounded-xl shadow-sm border border-slate-200 w-full max-w-full overflow-x-auto">
+        <table className="w-full text-left border-collapse text-xs">
           <thead>
             <tr className="bg-slate-50 border-b border-slate-200">
-              <th className="px-2 py-3 font-bold text-slate-600 sticky left-0 bg-slate-50 z-10 whitespace-nowrap">年月</th>
-              <th className="px-2 py-3 font-bold text-slate-600 whitespace-nowrap">職等階</th>
-              <th className="px-2 py-3 font-bold text-slate-600 whitespace-nowrap">俸點</th>
-              <th className="px-2 py-3 font-bold text-slate-600 text-right whitespace-nowrap">本薪</th>
+              <th className="px-1.5 py-3 font-bold text-slate-600 sticky left-0 bg-slate-50 z-10 whitespace-nowrap">年月</th>
+              <th className="px-1.5 py-3 font-bold text-slate-600 whitespace-nowrap">職等階</th>
+              <th className="px-1.5 py-3 font-bold text-slate-600 whitespace-nowrap">俸點</th>
+              <th className={`px-1.5 py-3 font-bold text-right whitespace-nowrap ${isComparing ? 'text-rose-700 bg-rose-50/40' : 'text-slate-600'}`}>
+                {isComparing ? '本薪/應領' : '本薪'}
+              </th>
+              <th className={`px-1.5 py-3 font-bold text-right whitespace-nowrap ${isComparing ? 'text-rose-700 bg-rose-50/40' : 'text-slate-600'}`}>
+                {isComparing ? '加給/應領' : '專業加給'}
+              </th>
+              <th className="px-1.5 py-3 font-bold text-slate-600 text-right whitespace-nowrap">獎金</th>
+              <th className="px-1.5 py-3 font-bold text-slate-600 text-right whitespace-nowrap">年終/考績</th>
+              <th className="px-1.5 py-3 font-bold text-slate-600 text-right whitespace-nowrap">加班/其他</th>
+              <th className="px-1.5 py-3 font-bold text-slate-600 text-right whitespace-nowrap">公保</th>
+              <th className="px-1.5 py-3 font-bold text-slate-600 text-right whitespace-nowrap">健保</th>
+              <th className="px-1.5 py-3 font-bold text-slate-600 text-right whitespace-nowrap">退撫</th>
+              <th className="px-1.5 py-3 font-bold text-slate-600 text-right whitespace-nowrap">補充保費</th>
+              <th className="px-1.5 py-3 font-bold text-slate-600 text-right whitespace-nowrap">扣繳稅額</th>
+              <th className="px-1.5 py-3 font-bold text-slate-600 text-right whitespace-nowrap">應追領</th>
+              <th className="px-1.5 py-3 font-bold text-slate-600 text-right bg-emerald-50 whitespace-nowrap">合計實領</th>
               {isComparing && (
-                <th className="px-2 py-3 font-bold text-rose-600 text-right bg-rose-50/50 whitespace-nowrap">應領</th>
+                <th className="px-1.5 py-3 font-bold text-rose-600 text-right bg-rose-50 whitespace-nowrap">比對差額</th>
               )}
-              <th className="px-2 py-3 font-bold text-slate-600 text-right whitespace-nowrap">專業加給</th>
-              {isComparing && (
-                <th className="px-2 py-3 font-bold text-rose-600 text-right bg-rose-50/50 whitespace-nowrap">應領</th>
-              )}
-              <th className="px-2 py-3 font-bold text-slate-600 text-right whitespace-nowrap">獎金</th>
-              <th className="px-2 py-3 font-bold text-slate-600 text-right whitespace-nowrap">年終/考績</th>
-              <th className="px-2 py-3 font-bold text-slate-600 text-right whitespace-nowrap">加班/其他</th>
-              <th className="px-2 py-3 font-bold text-slate-600 text-right whitespace-nowrap">公保</th>
-              <th className="px-2 py-3 font-bold text-slate-600 text-right whitespace-nowrap">健保</th>
-              <th className="px-2 py-3 font-bold text-slate-600 text-right whitespace-nowrap">退撫</th>
-              <th className="px-2 py-3 font-bold text-slate-600 text-right whitespace-nowrap">扣繳稅額</th>
-              <th className="px-2 py-3 font-bold text-slate-600 text-right whitespace-nowrap">應追領</th>
-              <th className="px-2 py-3 font-bold text-slate-600 text-right bg-emerald-50 whitespace-nowrap">合計實領</th>
-              {isComparing && (
-                <th className="px-2 py-3 font-bold text-rose-600 text-right bg-rose-50 whitespace-nowrap">比對差額</th>
-              )}
-              <th className="px-2 py-3 font-bold text-slate-600 text-right whitespace-nowrap">應稅所得</th>
-              <th className="px-2 py-3 font-bold text-slate-600 text-right whitespace-nowrap">應稅(年)</th>
-              <th className="px-2 py-3 font-bold text-slate-600 text-center">操作</th>
+              <th className="px-1.5 py-3 font-bold text-slate-600 text-right whitespace-nowrap">應稅所得</th>
+              <th className="px-1.5 py-3 font-bold text-slate-600 text-right whitespace-nowrap">應稅(年)</th>
+              <th className="px-1.5 py-3 font-bold text-slate-600 text-center whitespace-nowrap">操作</th>
             </tr>
           </thead>
           <tbody>
-            {records.length === 0 ? (
+            {records.filter(r => selectedYear === "all" || r.date.startsWith(selectedYear)).length === 0 ? (
               <tr>
-                <td colSpan={isComparing ? 20 : 17} className="p-8 text-center text-slate-400">尚無薪資記錄</td>
+                <td colSpan={isComparing ? 19 : 18} className="p-8 text-center text-slate-400">
+                  {selectedYear === 'all' ? '尚無薪資記錄' : `${selectedYear} 年（民國 ${Number(selectedYear) - 1911} 年）尚無薪資記錄`}
+                </td>
               </tr>
             ) : (
               records
@@ -2327,7 +2528,7 @@ const SalaryPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (t
                 .sort((a, b) => b.date.localeCompare(a.date))
                 .map(r => {
                 const totalIncome = (r.basicPay || 0) + (r.professionalAllowance || 0) + (r.medicalIncentive || 0) + (r.overtimePay || 0) + (r.yearEndBonus || 0) + (r.performanceBonus || 0) + (r.otherIncome || 0);
-                const totalDeduction = (r.civilServiceInsurance || 0) + (r.healthInsurance || 0) + (r.pensionFund || 0) + (r.otherDeduction || 0) + (r.withholdingTax || 0);
+                const totalDeduction = (r.civilServiceInsurance || 0) + (r.healthInsurance || 0) + (r.pensionFund || 0) + (r.supplementaryHealthInsurance || 0) + (r.otherDeduction || 0) + (r.withholdingTax || 0);
                 const net = totalIncome - totalDeduction;
                 
                 const year = r.date.split('-')[0];
@@ -2339,54 +2540,70 @@ const SalaryPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (t
 
                 return (
                   <tr key={r.id} className="border-t border-slate-100 hover:bg-slate-50 transition-colors group">
-                    <td className="px-2 py-2 text-slate-700 font-bold sticky left-0 bg-white group-hover:bg-slate-50 z-10 whitespace-nowrap">{toROCDate(r.date)}</td>
-                    <td className="px-2 py-2 text-slate-600 whitespace-nowrap max-w-[80px] overflow-hidden text-ellipsis">
+                    <td className="px-1.5 py-2 text-slate-700 font-bold sticky left-0 bg-white group-hover:bg-slate-50 z-10 whitespace-nowrap tabular-nums">{toROCDate(r.date)}</td>
+                    <td className="px-1.5 py-2 text-slate-600 whitespace-nowrap max-w-[76px] overflow-hidden text-ellipsis">
                       <EditableCell value={r.rank} onSave={(val) => handleUpdate(r.id, 'rank', val)} />
                     </td>
-                    <td className="px-2 py-2 text-slate-600 whitespace-nowrap">
+                    <td className="px-1.5 py-2 text-slate-600 whitespace-nowrap tabular-nums">
                       <EditableCell value={r.salaryPoint} type="number" onSave={(val) => handleUpdate(r.id, 'salaryPoint', val)} />
                     </td>
                     
-                    <td className="px-2 py-2 text-right text-slate-600 whitespace-nowrap">
+                    <td className={`px-1.5 py-2 text-right text-slate-600 whitespace-nowrap tabular-nums ${isComparing ? 'bg-rose-50/20' : ''}`}>
                       <EditableCell 
                         value={r.basicPay} 
                         type="number" 
                         onSave={(val) => handleUpdate(r.id, 'basicPay', val)} 
                         className={isComparing && diff && diff.basicPayDiff !== 0 ? 'text-rose-600 font-bold' : ''}
                       />
+                      {isComparing && diff && (
+                        <div className="mt-0.5 flex flex-col items-end leading-tight">
+                          <div className="flex items-center justify-end gap-0.5 text-[10px] text-rose-500">
+                            <span>應</span>
+                            <EditableCell 
+                              value={r.expectedBasicPay || (diff?.expectedBasicPay || 0)} 
+                              type="number" 
+                              onSave={(val) => handleUpdate(r.id, 'expectedBasicPay', val)} 
+                              className="text-rose-600 font-medium"
+                            />
+                          </div>
+                          {diff.basicPayDiff !== 0 && (
+                            <span className="text-[10px] text-rose-500 font-semibold">
+                              {diff.basicPayDiff > 0 ? `多 ${diff.basicPayDiff.toLocaleString()}` : `少 ${Math.abs(diff.basicPayDiff).toLocaleString()}`}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </td>
-                    {isComparing && (
-                      <td className="px-2 py-2 text-right bg-rose-50/30 whitespace-nowrap">
-                        <EditableCell 
-                          value={r.expectedBasicPay || (diff?.expectedBasicPay || 0)} 
-                          type="number" 
-                          onSave={(val) => handleUpdate(r.id, 'expectedBasicPay', val)} 
-                          className="text-rose-600 font-medium"
-                        />
-                      </td>
-                    )}
-                    <td className="px-2 py-2 text-right text-slate-600 whitespace-nowrap">
+                    <td className={`px-1.5 py-2 text-right text-slate-600 whitespace-nowrap tabular-nums ${isComparing ? 'bg-rose-50/20' : ''}`}>
                       <EditableCell 
                         value={r.professionalAllowance} 
                         type="number" 
                         onSave={(val) => handleUpdate(r.id, 'professionalAllowance', val)} 
                         className={isComparing && diff && diff.allowanceDiff !== 0 ? 'text-rose-600 font-bold' : ''}
                       />
+                      {isComparing && diff && (
+                        <div className="mt-0.5 flex flex-col items-end leading-tight">
+                          <div className="flex items-center justify-end gap-0.5 text-[10px] text-rose-500">
+                            <span>應</span>
+                            <EditableCell 
+                              value={r.expectedProfessionalAllowance || (diff?.expectedProfessionalAllowance || 0)} 
+                              type="number" 
+                              onSave={(val) => handleUpdate(r.id, 'expectedProfessionalAllowance', val)} 
+                              className="text-rose-600 font-medium"
+                            />
+                          </div>
+                          {diff.allowanceDiff !== 0 && (
+                            <span className="text-[10px] text-rose-500 font-semibold">
+                              {diff.allowanceDiff > 0 ? `多 ${diff.allowanceDiff.toLocaleString()}` : `少 ${Math.abs(diff.allowanceDiff).toLocaleString()}`}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </td>
-                    {isComparing && (
-                      <td className="px-2 py-2 text-right bg-rose-50/30 whitespace-nowrap">
-                        <EditableCell 
-                          value={r.expectedProfessionalAllowance || (diff?.expectedProfessionalAllowance || 0)} 
-                          type="number" 
-                          onSave={(val) => handleUpdate(r.id, 'expectedProfessionalAllowance', val)} 
-                          className="text-rose-600 font-medium"
-                        />
-                      </td>
-                    )}
-                    <td className="px-2 py-2 text-right text-slate-600 whitespace-nowrap">
+                    <td className="px-1.5 py-2 text-right text-slate-600 whitespace-nowrap tabular-nums">
                       <EditableCell value={r.medicalIncentive} type="number" onSave={(val) => handleUpdate(r.id, 'medicalIncentive', val)} />
                     </td>
-                    <td className="px-2 py-2 text-right text-slate-600 whitespace-nowrap">
+                    <td className="px-1.5 py-2 text-right text-slate-600 whitespace-nowrap tabular-nums">
                       <div className="flex flex-col items-end">
                         <div className="flex gap-1">
                           <EditableCell value={r.yearEndBonus} type="number" onSave={(val) => handleUpdate(r.id, 'yearEndBonus', val)} />
@@ -2395,7 +2612,7 @@ const SalaryPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (t
                         </div>
                       </div>
                     </td>
-                    <td className="px-2 py-2 text-right text-slate-600 whitespace-nowrap">
+                    <td className="px-1.5 py-2 text-right text-slate-600 whitespace-nowrap tabular-nums">
                       <div className="flex flex-col items-end">
                         <div className="flex gap-1">
                           <EditableCell value={r.overtimePay} type="number" onSave={(val) => handleUpdate(r.id, 'overtimePay', val)} />
@@ -2404,58 +2621,120 @@ const SalaryPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (t
                         </div>
                       </div>
                     </td>
-                    <td className="px-2 py-2 text-right text-rose-500 whitespace-nowrap">
+                    <td className="px-1.5 py-2 text-right text-rose-500 whitespace-nowrap tabular-nums">
                       <EditableCell 
                         value={r.civilServiceInsurance} 
                         type="number" 
                         onSave={(val) => handleUpdate(r.id, 'civilServiceInsurance', val)} 
                         className={isComparing && diff && diff.insuranceDiff !== 0 ? 'font-bold underline' : ''}
                       />
-                      {isComparing && diff && diff.insuranceDiff !== 0 && (
-                        <div className="text-[10px] text-rose-400">預估: ${(diff.expectedDeductions.civilServiceInsurance || 0).toLocaleString()}</div>
+                      {isComparing && diff && (
+                        diff.insuranceDiff !== 0 ? (
+                          <div className="text-[10px] text-rose-500 font-semibold leading-tight mt-0.5">
+                            <div>應 ${(diff.expectedDeductions.civilServiceInsurance || 0).toLocaleString()}</div>
+                            <div>{diff.insuranceDiff > 0 ? `多扣 ${diff.insuranceDiff.toLocaleString()}` : `少扣 ${Math.abs(diff.insuranceDiff).toLocaleString()}`}</div>
+                          </div>
+                        ) : (
+                          <div className="text-[10px] text-emerald-600 font-medium leading-tight mt-0.5">
+                            相符
+                          </div>
+                        )
                       )}
                     </td>
-                    <td className="px-2 py-2 text-right text-rose-500 whitespace-nowrap">
+                    <td className="px-1.5 py-2 text-right text-rose-500 whitespace-nowrap tabular-nums">
                       <EditableCell 
                         value={r.healthInsurance} 
                         type="number" 
                         onSave={(val) => handleUpdate(r.id, 'healthInsurance', val)} 
                         className={isComparing && diff && diff.healthDiff !== 0 ? 'font-bold underline' : ''}
                       />
-                      {isComparing && diff && diff.healthDiff !== 0 && (
-                        <div className="text-[10px] text-rose-400">預估: ${(diff.expectedDeductions.healthInsurance || 0).toLocaleString()}</div>
+                      {isComparing && diff && (
+                        <div className="leading-tight mt-0.5">
+                          {diff.healthDiff !== 0 ? (
+                            <div className="text-[10px] text-rose-500 font-semibold">
+                              <div>應 ${(diff.expectedDeductions.healthInsurance || 0).toLocaleString()}</div>
+                              <div>{diff.healthDiff > 0 ? `多扣 ${diff.healthDiff.toLocaleString()}` : `少扣 ${Math.abs(diff.healthDiff).toLocaleString()}`}</div>
+                            </div>
+                          ) : (
+                            <div className="text-[10px] text-emerald-600 font-medium">
+                              相符
+                            </div>
+                          )}
+                          {diff.deductionHealthGrade > 0 && (
+                            <div className="text-[10px] text-slate-400">
+                              ${diff.deductionHealthGrade.toLocaleString()}
+                            </div>
+                          )}
+                        </div>
                       )}
                     </td>
-                    <td className="px-2 py-2 text-right text-rose-500 whitespace-nowrap">
+                    <td className="px-1.5 py-2 text-right text-rose-500 whitespace-nowrap tabular-nums">
                       <EditableCell 
                         value={r.pensionFund} 
                         type="number" 
                         onSave={(val) => handleUpdate(r.id, 'pensionFund', val)} 
                         className={isComparing && diff && diff.pensionDiff !== 0 ? 'font-bold underline' : ''}
                       />
-                      {isComparing && diff && diff.pensionDiff !== 0 && (
-                        <div className="text-[10px] text-rose-400">預估: ${(diff.expectedDeductions.pensionFund || 0).toLocaleString()}</div>
+                      {isComparing && diff && (
+                        diff.pensionDiff !== 0 ? (
+                          <div className="text-[10px] text-rose-500 font-semibold leading-tight mt-0.5">
+                            <div>應 ${(diff.expectedDeductions.pensionFund || 0).toLocaleString()}</div>
+                            <div>{diff.pensionDiff > 0 ? `多扣 ${diff.pensionDiff.toLocaleString()}` : `少扣 ${Math.abs(diff.pensionDiff).toLocaleString()}`}</div>
+                          </div>
+                        ) : (
+                          <div className="text-[10px] text-emerald-600 font-medium leading-tight mt-0.5">
+                            相符
+                          </div>
+                        )
                       )}
                     </td>
-                    <td className="px-2 py-2 text-right text-rose-500 whitespace-nowrap">
+                    <td
+                      className="px-1.5 py-2 text-right text-rose-500 whitespace-nowrap tabular-nums"
+                      title={diff ? `當年度累計獎金 $${diff.cumulativeBonus.toLocaleString()} / 4倍免扣門檻 $${diff.bonusLimit.toLocaleString()}｜計費基礎 $${diff.feeBase.toLocaleString()}` : undefined}
+                    >
+                      <EditableCell 
+                        value={r.supplementaryHealthInsurance || 0} 
+                        type="number" 
+                        onSave={(val) => handleUpdate(r.id, 'supplementaryHealthInsurance', val)} 
+                        className={isComparing && diff && diff.supplementaryDiff !== 0 ? 'font-bold underline' : ''}
+                      />
+                      {isComparing && diff && (
+                        <div className="leading-tight mt-0.5">
+                          {diff.supplementaryDiff !== 0 ? (
+                            <div className="text-[10px] text-rose-500 font-semibold">
+                              <div>應 ${diff.expectedSupplementary.toLocaleString()}</div>
+                              <div>{diff.supplementaryDiff > 0 ? `多扣 ${diff.supplementaryDiff.toLocaleString()}` : `少扣 ${Math.abs(diff.supplementaryDiff).toLocaleString()}`}</div>
+                            </div>
+                          ) : (
+                            <div className={`text-[10px] font-medium ${diff.expectedSupplementary > 0 ? 'text-amber-600' : 'text-emerald-600'}`}>
+                              {diff.expectedSupplementary > 0 ? `相符 ($${diff.expectedSupplementary.toLocaleString()})` : '未超門檻'}
+                            </div>
+                          )}
+                          <div className="text-[10px] text-slate-400">
+                            累 ${diff.cumulativeBonus.toLocaleString()}
+                          </div>
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-1.5 py-2 text-right text-rose-500 whitespace-nowrap tabular-nums">
                       <EditableCell value={r.withholdingTax} type="number" onSave={(val) => handleUpdate(r.id, 'withholdingTax', val)} />
                     </td>
-                    <td className="px-2 py-2 text-right text-amber-600 whitespace-nowrap">
+                    <td className="px-1.5 py-2 text-right text-amber-600 whitespace-nowrap tabular-nums">
                       <EditableCell value={r.retroactivePay} type="number" onSave={(val) => handleUpdate(r.id, 'retroactivePay', val)} />
                     </td>
-                    <td className="px-2 py-2 text-right text-emerald-600 font-bold bg-emerald-50/30 whitespace-nowrap">${(net || 0).toLocaleString()}</td>
+                    <td className="px-1.5 py-2 text-right text-emerald-600 font-bold bg-emerald-50/30 whitespace-nowrap tabular-nums">${(net || 0).toLocaleString()}</td>
                     
                     {isComparing && (
-                      <td className={`px-2 py-2 text-right font-bold bg-rose-50 whitespace-nowrap ${diff && diff.totalDiff > 0 ? 'text-emerald-600' : diff && diff.totalDiff < 0 ? 'text-rose-600' : 'text-slate-400'}`}>
+                      <td className={`px-1.5 py-2 text-right font-bold bg-rose-50 whitespace-nowrap tabular-nums ${diff && diff.totalDiff > 0 ? 'text-emerald-600' : diff && diff.totalDiff < 0 ? 'text-rose-600' : 'text-slate-400'}`}>
                         {diff ? (diff.totalDiff > 0 ? `+${(diff.totalDiff || 0).toLocaleString()}` : (diff.totalDiff || 0).toLocaleString()) : '-'}
                       </td>
                     )}
 
-                    <td className="px-2 py-2 text-right text-indigo-600 font-medium whitespace-nowrap">
+                    <td className="px-1.5 py-2 text-right text-indigo-600 font-medium whitespace-nowrap tabular-nums">
                       ${calculateTaxableIncome(r).toLocaleString()}
                     </td>
-                    <td className="px-2 py-2 text-right text-slate-400 whitespace-nowrap">${(annualTaxable || 0).toLocaleString()}</td>
-                    <td className="px-2 py-2 text-center whitespace-nowrap">
+                    <td className="px-1.5 py-2 text-right text-slate-400 whitespace-nowrap tabular-nums">${(annualTaxable || 0).toLocaleString()}</td>
+                    <td className="px-1.5 py-2 text-center whitespace-nowrap">
                       <button 
                         onClick={() => handleDelete(r.id, r.date)}
                         className="text-slate-400 hover:text-rose-500 transition-colors"
@@ -2478,13 +2757,15 @@ const SalaryPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (t
   );
 };
 
-const CreditCardPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (target: any) => void }) => {
+const CreditCardPage = ({ user, setDeleteTarget, showToast }: { user: User, setDeleteTarget: (target: any) => void, showToast?: (msg: string) => void }) => {
   const [cards, setCards] = useState<CreditCard[]>([]);
   const [bills, setBills] = useState<CreditCardBill[]>([]);
+  const [transactions, setTransactions] = useState<CreditCardTransaction[]>([]);
   const [isAddingCard, setIsAddingCard] = useState(false);
+  const [isGmailModalOpen, setIsGmailModalOpen] = useState(false);
   const [editingBill, setEditingBill] = useState<{ cardId: string, month: string, amount: number } | null>(null);
   const [selectedYear, setSelectedYear] = useState<number>(new Date().getFullYear());
-  const [activeView, setActiveView] = useState<'table' | 'charts'>('table');
+  const [activeView, setActiveView] = useState<'table' | 'spending' | 'charts'>('table');
   
   const [newCard, setNewCard] = useState<Partial<CreditCard>>({
     name: '', bank: '', statementDate: 1, dueDate: 1, limit: 0, currentBalance: 0
@@ -2510,7 +2791,16 @@ const CreditCardPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget
       handleFirestoreError(error, OperationType.LIST, 'creditCardBills');
     });
 
-    return () => { unsubCards(); unsubBills(); };
+    const unsubTxs = onSnapshot(query(collection(db, 'creditCardTransactions')), (snapshot) => {
+      const data = snapshot.docs
+        .map(doc => ({ ...doc.data(), id: doc.id } as CreditCardTransaction))
+        .filter(r => user?.email === 'guest@example.com' || !r.uid || targetUids.includes(r.uid));
+      setTransactions(data);
+    }, (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'creditCardTransactions');
+    });
+
+    return () => { unsubCards(); unsubBills(); unsubTxs(); };
   }, [user.uid]);
 
   const handleAddCard = async () => {
@@ -2669,15 +2959,27 @@ const CreditCardPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget
                 表格視圖
               </button>
               <button 
+                onClick={() => setActiveView('spending')}
+                className={`px-3 py-1 text-xs font-bold rounded-md transition-all ${activeView === 'spending' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+              >
+                消費分析
+              </button>
+              <button 
                 onClick={() => setActiveView('charts')}
                 className={`px-3 py-1 text-xs font-bold rounded-md transition-all ${activeView === 'charts' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
               >
-                分析圖表
+                帳單圖表
               </button>
             </div>
           </div>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <button
+            onClick={() => setIsGmailModalOpen(true)}
+            className="flex items-center gap-2 bg-emerald-600 text-white px-4 py-2 rounded-lg hover:bg-emerald-700 transition-colors shadow-lg font-bold text-sm"
+          >
+            <Mail size={16} /> Gmail 匯入帳單
+          </button>
           <button 
             onClick={() => setIsAddingCard(true)} 
             className="flex items-center gap-2 bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700 transition-colors shadow-lg font-bold text-sm"
@@ -2686,6 +2988,17 @@ const CreditCardPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget
           </button>
         </div>
       </div>
+
+      <GmailBillImportModal
+        isOpen={isGmailModalOpen}
+        onClose={() => setIsGmailModalOpen(false)}
+        user={user}
+        cards={cards}
+        bills={bills}
+        existingTransactions={transactions}
+        selectedYear={selectedYear}
+        onSuccess={(msg) => showToast?.(msg)}
+      />
 
       <AnimatePresence>
         {isAddingCard && (
@@ -2861,6 +3174,16 @@ const CreditCardPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget
         </div>
           )}
         </>
+      ) : activeView === 'spending' ? (
+        <CreditCardSpendingAnalysis
+          user={user}
+          cards={cards}
+          bills={bills}
+          transactions={transactions}
+          selectedYear={selectedYear}
+          onOpenGmailImport={() => setIsGmailModalOpen(true)}
+          onToast={showToast}
+        />
       ) : (
         <CreditCardCharts cards={cards} bills={bills} months={months} selectedYear={selectedYear} />
       )}
@@ -3836,18 +4159,21 @@ const InvestmentAnalysisModal = ({ isOpen, onClose, data }: { isOpen: boolean, o
   );
 };
 
-const StockPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (target: any) => void }) => {
+const StockPage = ({ user, setDeleteTarget, showToast }: { user: User, setDeleteTarget: (target: any) => void, showToast?: (msg: string) => void }) => {
   const [stocks, setStocks] = useState<Stock[]>([]);
   const [funds, setFunds] = useState<Fund[]>([]);
   const [selectedSource, setSelectedSource] = useState<'all' | 'Cathay' | 'Firstrade' | 'FundRich'>('all');
   const [selectedStocks, setSelectedStocks] = useState<Set<string>>(new Set());
   const [usdRate, setUsdRate] = useState(32.5); // Default rate
 
-  // AI Recognition State
+  // AI Recognition & Statement Import State
   const [isAIModalOpen, setIsAIModalOpen] = useState(false);
+  const [isFundStatementModalOpen, setIsFundStatementModalOpen] = useState(false);
+  const [isFirstradeModalOpen, setIsFirstradeModalOpen] = useState(false);
   const [aiFileData, setAiFileData] = useState<{ url: string, type: string, name: string } | null>(null);
   const [isAIProcessing, setIsAIProcessing] = useState(false);
   const [aiResult, setAiResult] = useState<any[] | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
 
   const [isRefreshingPrices, setIsRefreshingPrices] = useState(false);
   const [isRefreshingDividends, setIsRefreshingDividends] = useState(false);
@@ -3861,7 +4187,7 @@ const StockPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (ta
 
   const handleAnalyzePortfolio = async () => {
     if (stocks.length === 0 && funds.length === 0) {
-      alert('無可分析的資產資料。');
+      showToast?.('無可分析的資產資料。');
       return;
     }
     
@@ -3886,7 +4212,7 @@ const StockPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (ta
       setIsAnalysisModalOpen(true);
     } catch (err) {
       console.error('Portfolio Analysis Error:', err);
-      alert('資產結構分析失敗，請稍後再試。');
+      showToast?.('資產結構分析失敗，請稍後再試。');
     } finally {
       setIsAnalyzingPortfolio(false);
     }
@@ -3894,7 +4220,7 @@ const StockPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (ta
 
   const handleRefreshPrices = async () => {
     if (stocks.length === 0) {
-      alert('無可更新的股票資料。');
+      showToast?.('無可更新的股票資料。');
       return;
     }
     
@@ -3927,10 +4253,10 @@ const StockPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (ta
         }));
       }
 
-      alert(`現價更新完成！\n成功更新：${successCount} 筆\n失敗：${stocks.length - successCount} 筆`);
+      showToast?.(`現價更新完成：成功 ${successCount} 筆、失敗 ${stocks.length - successCount} 筆`);
     } catch (err) {
       console.error('Refresh error:', err);
-      alert('更新現價時發生錯誤，請稍後再試。');
+      showToast?.('更新現價時發生錯誤，請稍後再試。');
     } finally {
       setIsRefreshingPrices(false);
       setRefreshStatus(null);
@@ -4034,10 +4360,10 @@ const StockPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (ta
       });
 
       await Promise.all(updates);
-      alert(`股利分析完成！\n成功更新：${successCount} 筆\n(若有誤差可手動修正)`);
+      showToast?.(`股利分析完成：成功更新 ${successCount} 筆`);
     } catch (err) {
       console.error('Refresh error:', err);
-      alert('分析失敗，請稍後再試或檢查 API Key。');
+      showToast?.('股利分析失敗，請稍後再試。');
     } finally {
       setIsRefreshingDividends(false);
       setRefreshStatus(null);
@@ -4075,6 +4401,7 @@ const StockPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (ta
   const handleAIStockRecognition = async () => {
     if (!aiFileData) return;
     setIsAIProcessing(true);
+    setAiError(null);
     try {
       const prompt = `這是一份股票或基金庫存明細文件（圖片或 PDF，可能來自國泰證券、Firstrade 或 鉅亨買基金）。請辨識圖中的資訊並以 JSON 格式回傳一個陣列。
       每個物件包含：
@@ -4116,10 +4443,10 @@ const StockPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (ta
       const errorText = typeof error === 'string' ? error : (error?.message || JSON.stringify(error));
       if (errorText.includes('The document has no pages')) {
         console.warn("AI Recognition Error (Expected):", "The document has no pages.");
-        alert('辨識失敗: 圖片內容空白或無法讀取。請上傳有效的截圖。');
+        setAiError('辨識失敗：圖片內容空白或無法讀取，請上傳有效的截圖。');
       } else {
         console.error("AI Recognition Error:", JSON.stringify(error, Object.getOwnPropertyNames(error)));
-        alert(`辨識失敗: ${errorText}`);
+        setAiError(`辨識失敗：${errorText}`);
       }
     } finally {
       setIsAIProcessing(false);
@@ -4300,18 +4627,18 @@ const StockPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (ta
 
 
   const filteredStocks = stocks.filter(s => selectedSource === 'all' || s.source === selectedSource);
-  const filteredFunds = funds.filter(f => (selectedSource === 'all' || f.source === selectedSource) && f.source === 'FundRich');
+  const filteredFunds = funds.filter(f => (selectedSource === 'all' || f.source === selectedSource) && (!f.source || f.source === 'FundRich'));
   
   const portfolioSummary = [...filteredStocks, ...filteredFunds.map(f => ({
     id: f.id,
-    symbol: '基金',
+    symbol: f.code || '基金',
     name: f.name,
     shares: f.units,
     averageCost: f.units > 0 ? f.cost / f.units : 0,
     currentPrice: f.units > 0 ? f.currentValue / f.units : 0,
     totalCost: f.cost,
     totalValue: f.currentValue,
-    source: (f as any).source,
+    source: (f as any).source || 'FundRich',
     expectedDividendPerShare: 0,
     dividendRatio54C: 0
   } as Stock))].reduce((acc, s) => {
@@ -4436,40 +4763,52 @@ const StockPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (ta
                 </div>
               </button>
               <button 
-                onClick={() => setIsAIModalOpen(true)} 
-                className="flex items-center gap-2 bg-emerald-600 text-white px-4 py-2 rounded-lg hover:bg-emerald-700 transition-colors"
+                onClick={() => setIsFundStatementModalOpen(true)} 
+                className="flex items-center gap-2 bg-amber-600 text-white px-4 py-2 rounded-lg hover:bg-amber-700 transition-colors font-semibold min-h-[44px]"
               >
-                <Camera size={20} /> AI 掃描匯入
+                <FileUp size={18} /> 匯入鉅亨對帳單
+              </button>
+              <button 
+                onClick={() => setIsFirstradeModalOpen(true)} 
+                className="flex items-center gap-2 bg-sky-600 text-white px-4 py-2 rounded-lg hover:bg-sky-700 transition-colors font-semibold min-h-[44px]"
+              >
+                <FileUp size={18} /> 匯入 Firstrade 對帳單
+              </button>
+              <button 
+                onClick={() => { setAiError(null); setIsAIModalOpen(true); }} 
+                className="flex items-center gap-2 bg-emerald-600 text-white px-4 py-2 rounded-lg hover:bg-emerald-700 transition-colors min-h-[44px]"
+              >
+                <Camera size={18} /> AI 掃描匯入
               </button>
             </div>
           </div>
 
       {/* Summary Table & Portfolio Total */}
-      <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+      <div className="bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-xl shadow-sm border border-slate-200 dark:border-slate-800">
         <div className="flex flex-col md:flex-row md:justify-between md:items-center mb-4 gap-4">
           <div>
-             <h3 className="font-bold text-slate-800">投資組合損益表</h3>
-             <p className="text-xs text-slate-500 mt-1">※ 點擊「更新即時現價」將自動從 Yahoo Finance 抓取「預估每股股利」。(54C 比例須手動設定)</p>
+             <h3 className="font-bold text-slate-800 dark:text-slate-100">投資組合損益表</h3>
+             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">※ 支援一鍵匯入「鉅亨買基金」與「Firstrade 美股」月對帳單 PDF，自動驗算總值並同步庫存。</p>
           </div>
-          <div className="flex flex-col md:items-end gap-1 text-sm bg-slate-50 p-3 rounded-lg md:bg-transparent md:p-0">
+          <div className="flex flex-col md:items-end gap-1 text-sm bg-slate-50 dark:bg-slate-800/60 p-3 rounded-lg md:bg-transparent md:dark:bg-transparent md:p-0 tabular-nums">
              <div className="flex flex-col md:flex-row gap-2 md:gap-4">
-              <div className="text-slate-500">總成本: <span className="font-bold text-slate-800">${(Math.floor(portfolioSummary.totalCost) || 0).toLocaleString()} TWD</span></div>
-              <div className="text-slate-500">總市值: <span className="font-bold text-slate-800">${(Math.floor(portfolioSummary.totalVal) || 0).toLocaleString()} TWD</span></div>
-              <div className={`font-bold ${portfolioSummary.totalProfit >= 0 ? 'text-emerald-600' : 'text-rose-500'}`}>
+              <div className="text-slate-500 dark:text-slate-400">總成本: <span className="font-bold text-slate-800 dark:text-slate-100">${(Math.floor(portfolioSummary.totalCost) || 0).toLocaleString()} TWD</span></div>
+              <div className="text-slate-500 dark:text-slate-400">總市值: <span className="font-bold text-slate-800 dark:text-slate-100">${(Math.floor(portfolioSummary.totalVal) || 0).toLocaleString()} TWD</span></div>
+              <div className={`font-bold ${portfolioSummary.totalProfit >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
                 總損益: ${(Math.floor(portfolioSummary.totalProfit) || 0).toLocaleString()} TWD
               </div>
             </div>
             {(portfolioSummary.totalDividend > 0) && (
-              <div className="flex gap-4 mt-1 border-t border-slate-100 pt-1">
-                <div className="text-slate-500">預估年度總股利: <span className="font-bold text-indigo-600">${Math.floor(portfolioSummary.totalDividend).toLocaleString()} TWD</span></div>
-                <div className="text-slate-500">預估 54C 總額: <span className="font-bold text-indigo-600">${Math.floor(portfolioSummary.totalDividend54C).toLocaleString()} TWD</span></div>
+              <div className="flex gap-4 mt-1 border-t border-slate-100 dark:border-slate-800 pt-1">
+                <div className="text-slate-500 dark:text-slate-400">預估年度總股利: <span className="font-bold text-indigo-600 dark:text-indigo-400">${Math.floor(portfolioSummary.totalDividend).toLocaleString()} TWD</span></div>
+                <div className="text-slate-500 dark:text-slate-400">預估 54C 總額: <span className="font-bold text-indigo-600 dark:text-indigo-400">${Math.floor(portfolioSummary.totalDividend54C).toLocaleString()} TWD</span></div>
               </div>
             )}
           </div>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full text-sm text-left">
-            <thead className="text-xs text-slate-500 uppercase bg-slate-50">
+          <table className="w-full text-sm text-left tabular-nums">
+            <thead className="text-xs text-slate-500 dark:text-slate-400 uppercase bg-slate-50 dark:bg-slate-800/70">
               <tr>
                 <th className="px-4 py-3 w-10">
                   <input 
@@ -4489,11 +4828,11 @@ const StockPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (ta
                 <th className="px-4 py-3">來源</th>
                 <th className="px-4 py-3">股數/單位</th>
                 <th className="px-4 py-3">成本</th>
-                <th className="px-4 py-3 text-indigo-500">目前淨值</th>
+                <th className="px-4 py-3 text-indigo-500 dark:text-indigo-400">目前淨值</th>
                 <th className="px-4 py-3">市值</th>
-                <th className="px-4 py-3">預估股利</th>
+                <th className="px-4 py-3">股利 / 配息</th>
                 <th className="px-4 py-3">發放頻率</th>
-                <th className="px-4 py-3">損益</th>
+                <th className="px-4 py-3">損益 / 報酬</th>
               </tr>
             </thead>
             <tbody>
@@ -4503,7 +4842,7 @@ const StockPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (ta
                 const val = stock.totalValue != null ? stock.totalValue : stock.shares * stock.currentPrice;
                 const profit = val - cost;
                 return (
-                  <tr key={stock.id} className="border-b border-slate-100 hover:bg-slate-50 cursor-pointer">
+                  <tr key={stock.id} className="border-b border-slate-100 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer">
                     <td className="px-4 py-3">
                       <input 
                         type="checkbox" 
@@ -4514,13 +4853,36 @@ const StockPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (ta
                         }}
                       />
                     </td>
-                    <td className="px-4 py-3 font-medium text-indigo-600 hover:underline" onClick={() => setSelectedStock(stock)}>{stock.symbol} ({stock.name})</td>
-                    <td className="px-4 py-3">{stock.source}</td>
-                    <td className="px-4 py-3">{(stock.shares || 0).toLocaleString()}</td>
-                    <td className="px-4 py-3">${Math.floor(cost).toLocaleString()} {isUsd ? 'USD' : 'TWD'}</td>
-                    <td className="px-4 py-3 text-indigo-600 font-bold">${stock.currentPrice}</td>
-                    <td className="px-4 py-3">${Math.floor(val).toLocaleString()} {isUsd ? 'USD' : 'TWD'}</td>
-                    <td className="px-4 py-3 font-medium text-indigo-500">
+                    <td className="px-4 py-3 cursor-pointer" onClick={() => setSelectedStock(stock)}>
+                      <div className="font-medium text-indigo-600 dark:text-indigo-400 hover:underline">
+                        {stock.symbol} ({stock.name})
+                      </div>
+                      {(stock.statementDate || (stock.portfolioWeight != null && stock.portfolioWeight > 0)) && (
+                        <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">
+                          {stock.portfolioWeight != null && stock.portfolioWeight > 0 ? `權重 ${stock.portfolioWeight}%` : ''}
+                          {stock.portfolioWeight != null && stock.portfolioWeight > 0 && stock.statementDate ? ' · ' : ''}
+                          {stock.statementDate ? `截止 ${stock.statementDate}` : ''}
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-slate-700 dark:text-slate-300">{stock.source}</td>
+                    <td className="px-4 py-3 text-slate-700 dark:text-slate-300">
+                      {isUsd
+                        ? (stock.shares || 0).toLocaleString(undefined, { maximumFractionDigits: 5 })
+                        : (stock.shares || 0).toLocaleString()}
+                    </td>
+                    <td className="px-4 py-3 text-slate-700 dark:text-slate-300">
+                      ${isUsd
+                        ? cost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+                        : Math.floor(cost).toLocaleString()} {isUsd ? 'USD' : 'TWD'}
+                    </td>
+                    <td className="px-4 py-3 text-indigo-600 dark:text-indigo-400 font-bold">${stock.currentPrice}</td>
+                    <td className="px-4 py-3 text-slate-800 dark:text-slate-100 font-medium">
+                      ${isUsd
+                        ? val.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+                        : Math.floor(val).toLocaleString()} {isUsd ? 'USD' : 'TWD'}
+                    </td>
+                    <td className="px-4 py-3 font-medium text-indigo-500 dark:text-indigo-400">
                       {(stock.expectedDividendPerShare && stock.expectedDividendPerShare > 0) ? (
                         <div className="flex flex-col">
                           <span>${Math.floor(stock.shares * stock.expectedDividendPerShare).toLocaleString()} {isUsd ? 'USD' : 'TWD'}</span>
@@ -4528,10 +4890,10 @@ const StockPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (ta
                         </div>
                       ) : '-'}
                     </td>
-                    <td className="px-4 py-3 text-slate-500">
+                    <td className="px-4 py-3 text-slate-500 dark:text-slate-400">
                       {stock.dividendFrequency || '-'}
                     </td>
-                    <td className={`px-4 py-3 font-bold ${profit >= 0 ? 'text-emerald-600' : 'text-rose-500'}`}>
+                    <td className={`px-4 py-3 font-bold ${profit >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
                       ${Math.floor(profit).toLocaleString()} {isUsd ? 'USD' : 'TWD'}
                       {isUsd && <span className="text-xs text-slate-400 ml-1">(${Math.floor(profit * usdRate).toLocaleString()} TWD)</span>}
                     </td>
@@ -4539,12 +4901,18 @@ const StockPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (ta
                 );
               })}
               {filteredFunds.map(fund => {
-                const isUsd = false;
                 const cost = fund.cost;
                 const val = fund.currentValue;
                 const profit = val - cost;
+                const displayNav = fund.nav != null && fund.nav > 0
+                  ? fund.nav
+                  : (fund.units > 0 ? Number((fund.currentValue / fund.units).toFixed(4)) : 0);
+                const computedRoi = cost > 0 ? ((profit / cost) * 100) : 0;
+                const displayRoi = fund.roiWithDividend != null ? fund.roiWithDividend : Number(computedRoi.toFixed(2));
+                const isForeignCurrency = fund.currency && fund.currency !== '台幣';
+
                 return (
-                  <tr key={fund.id} className="border-b border-slate-100 hover:bg-slate-50">
+                  <tr key={fund.id} className="border-b border-slate-100 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50">
                     <td className="px-4 py-3">
                       <input 
                         type="checkbox" 
@@ -4555,16 +4923,55 @@ const StockPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (ta
                         }}
                       />
                     </td>
-                    <td className="px-4 py-3 font-medium text-indigo-600">基金 ({fund.name})</td>
-                    <td className="px-4 py-3">{fund.source}</td>
-                    <td className="px-4 py-3">{fund.units.toLocaleString()}</td>
-                    <td className="px-4 py-3">${Math.floor(cost).toLocaleString()} TWD</td>
-                    <td className="px-4 py-3 text-indigo-600 font-bold">${fund.units > 0 ? (fund.currentValue / fund.units).toFixed(4) : 0}</td>
-                    <td className="px-4 py-3">${Math.floor(val).toLocaleString()} TWD</td>
-                    <td className="px-4 py-3">-</td>
-                    <td className="px-4 py-3">-</td>
-                    <td className={`px-4 py-3 font-bold ${profit >= 0 ? 'text-emerald-600' : 'text-rose-500'}`}>
-                      ${Math.floor(profit).toLocaleString()} TWD
+                    <td className="px-4 py-3">
+                      <div className="font-medium text-amber-700 dark:text-amber-400">
+                        {fund.code ? `${fund.code} · ` : ''}{fund.name}
+                      </div>
+                      {(fund.currency || fund.navDate || fund.statementDate) && (
+                        <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">
+                          {fund.currency || '台幣'}
+                          {fund.navDate ? ` · 淨值日 ${fund.navDate}` : ''}
+                          {fund.statementDate ? ` · 截止 ${fund.statementDate}` : ''}
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-slate-700 dark:text-slate-300">{fund.source || 'FundRich'}</td>
+                    <td className="px-4 py-3 text-slate-700 dark:text-slate-300">{fund.units.toLocaleString()}</td>
+                    <td className="px-4 py-3 text-slate-700 dark:text-slate-300">
+                      <div>${Math.floor(cost).toLocaleString()} TWD</div>
+                      {isForeignCurrency && fund.originalCost != null && fund.originalCost > 0 && (
+                        <div className="text-[11px] text-slate-400">
+                          {fund.originalCost.toLocaleString()} {fund.currency}
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-indigo-600 dark:text-indigo-400 font-bold">
+                      <div>{displayNav}</div>
+                      {isForeignCurrency && (
+                        <div className="text-[11px] font-normal text-slate-400">{fund.currency}</div>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-slate-800 dark:text-slate-100 font-medium">
+                      <div>${Math.floor(val).toLocaleString()} TWD</div>
+                      {isForeignCurrency && fund.originalValue != null && fund.originalValue > 0 && (
+                        <div className="text-[11px] font-normal text-slate-400">
+                          {fund.originalValue.toLocaleString()} {fund.currency}
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-slate-700 dark:text-slate-300">
+                      {fund.accumulatedDividend && fund.accumulatedDividend > 0 ? (
+                        <span className="text-indigo-600 dark:text-indigo-400 font-medium">
+                          ${Math.round(fund.accumulatedDividend).toLocaleString()} TWD
+                        </span>
+                      ) : '-'}
+                    </td>
+                    <td className="px-4 py-3 text-slate-400">-</td>
+                    <td className={`px-4 py-3 font-bold ${profit >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
+                      <div>{profit >= 0 ? '+' : ''}${Math.floor(profit).toLocaleString()} TWD</div>
+                      <div className="text-[11px] font-medium opacity-85">
+                        含息 {displayRoi >= 0 ? '+' : ''}{displayRoi}%
+                      </div>
                     </td>
                   </tr>
                 );
@@ -4826,6 +5233,12 @@ const StockPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (ta
                       </button>
                     </div>
 
+                    {aiError && (
+                      <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm">
+                        {aiError}
+                      </div>
+                    )}
+
                     {!aiResult && (
                       <button 
                         onClick={handleAIStockRecognition}
@@ -4898,49 +5311,68 @@ const StockPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (ta
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {filteredStocks.map(stock => {
+          const isUsd = stock.source === 'Firstrade';
           const totalCost = stock.totalCost != null ? stock.totalCost : stock.shares * stock.averageCost;
           const currentVal = stock.totalValue != null ? stock.totalValue : stock.shares * stock.currentPrice;
           const profit = currentVal - totalCost;
           const roi = totalCost !== 0 ? (profit / totalCost) * 100 : 0;
           return (
-            <div key={stock.id} className={`bg-white p-6 rounded-xl shadow-sm border ${selectedStocks.has(stock.id) ? 'border-indigo-500 ring-1 ring-indigo-500' : 'border-slate-200'} relative group`}>
+            <div key={stock.id} className={`bg-white dark:bg-slate-900 p-6 rounded-xl shadow-sm border ${selectedStocks.has(stock.id) ? 'border-indigo-500 ring-1 ring-indigo-500' : 'border-slate-200 dark:border-slate-800'} relative group tabular-nums`}>
               <input type="checkbox" checked={selectedStocks.has(stock.id)} onChange={() => toggleStockSelection(stock.id)} className="absolute top-4 left-4" />
-              <button onClick={() => handleDelete(stock.id, `${stock.symbol} ${stock.name}`)} className="absolute top-4 right-4 text-slate-300 hover:text-rose-500 opacity-0 group-hover:opacity-100 transition-opacity">
+              <button onClick={() => handleDelete(stock.id, `${stock.symbol} ${stock.name}`)} className="absolute top-4 right-4 text-slate-300 hover:text-rose-500 md:opacity-0 group-hover:opacity-100 transition-opacity">
                 <Trash2 size={18} />
               </button>
-              <div className="flex justify-between items-start mb-4 ml-6">
-                <div>
-                  <h3 className="text-xl font-bold text-slate-800">{stock.symbol}</h3>
-                  <p className="text-sm text-slate-500">{stock.name} ({stock.source})</p>
+              <div className="flex justify-between items-start gap-2 mb-4 ml-6">
+                <div className="min-w-0 cursor-pointer" onClick={() => setSelectedStock(stock)}>
+                  <h3 className="text-xl font-bold text-slate-800 dark:text-slate-100">{stock.symbol}</h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                    {stock.name} · {stock.source}
+                    {stock.portfolioWeight != null && stock.portfolioWeight > 0 ? ` · 權重 ${stock.portfolioWeight}%` : ''}
+                    {stock.statementDate ? ` · 截止 ${stock.statementDate}` : ''}
+                  </p>
                 </div>
-                <div className={`text-right ${profit >= 0 ? 'text-emerald-600' : 'text-rose-500'}`}>
-                  <p className="text-lg font-bold">{Math.floor(roi)}%</p>
-                  <p className="text-xs font-medium">{profit >= 0 ? '+' : ''}{Math.floor(profit).toLocaleString()}</p>
+                <div className={`text-right shrink-0 ${profit >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
+                  <p className="text-lg font-bold">{totalCost > 0 ? `${Math.floor(roi)}%` : '-'}</p>
+                  <p className="text-xs font-medium">{totalCost > 0 ? `${profit >= 0 ? '+' : ''}${Math.floor(profit).toLocaleString()}` : (isUsd ? '未設成本' : '')}</p>
                 </div>
               </div>
-              <div className="space-y-2 pt-4 border-t border-slate-100">
+              <div className="space-y-2 pt-4 border-t border-slate-100 dark:border-slate-800">
                 <div className="flex justify-between text-sm">
-                  <span className="text-slate-500">持有股數</span>
-                  <span className="text-slate-800 font-medium">{Math.floor(stock.shares).toLocaleString()}</span>
+                  <span className="text-slate-500 dark:text-slate-400">持有股數</span>
+                  <span className="text-slate-800 dark:text-slate-100 font-medium">
+                    {isUsd
+                      ? (stock.shares || 0).toLocaleString(undefined, { maximumFractionDigits: 5 })
+                      : Math.floor(stock.shares || 0).toLocaleString()}
+                  </span>
                 </div>
                 <div className="flex justify-between text-sm">
-                  <span className="text-slate-500">平均成本</span>
-                  <span className="text-slate-800 font-medium">${Math.floor(stock.averageCost)} {stock.source === 'Firstrade' ? 'USD' : 'TWD'}</span>
+                  <span className="text-slate-500 dark:text-slate-400">平均成本</span>
+                  <span className="text-slate-800 dark:text-slate-100 font-medium">
+                    ${isUsd ? (stock.averageCost || 0).toFixed(2) : Math.floor(stock.averageCost || 0)} {isUsd ? 'USD' : 'TWD'}
+                  </span>
                 </div>
                 <div className="flex justify-between text-sm">
-                  <span className="text-indigo-500 font-medium select-all">目前淨值</span>
-                  <span className="text-indigo-600 font-bold">${stock.currentPrice}</span>
+                  <span className="text-indigo-500 dark:text-indigo-400 font-medium select-all">目前淨值</span>
+                  <span className="text-indigo-600 dark:text-indigo-400 font-bold">${stock.currentPrice}</span>
                 </div>
-                <div className="flex justify-between text-sm border-t border-slate-50 pt-1 mt-1">
-                  <span className="text-slate-500">目前市值</span>
-                  <span className="text-slate-800 font-bold">${Math.floor(currentVal).toLocaleString()} {stock.source === 'Firstrade' ? 'USD' : 'TWD'}</span>
+                <div className="flex justify-between text-sm border-t border-slate-50 dark:border-slate-800 pt-1 mt-1">
+                  <span className="text-slate-500 dark:text-slate-400">目前市值</span>
+                  <span className="text-slate-800 dark:text-slate-100 font-bold">
+                    ${isUsd
+                      ? currentVal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+                      : Math.floor(currentVal).toLocaleString()} {isUsd ? 'USD' : 'TWD'}
+                  </span>
                 </div>
                 {(stock.expectedDividendPerShare || 0) > 0 && (
-                  <div className="flex justify-between text-sm mt-2 pt-2 border-t border-slate-50 border-dashed">
-                    <span className="text-slate-500 text-xs mt-1">預估股利/54C</span>
+                  <div className="flex justify-between text-sm mt-2 pt-2 border-t border-slate-50 dark:border-slate-800 border-dashed">
+                    <span className="text-slate-500 dark:text-slate-400 text-xs mt-1">預估股利{!isUsd ? '/54C' : ''}</span>
                     <div className="text-right">
-                      <div className="text-indigo-600 font-bold">${Math.floor(stock.shares * (stock.expectedDividendPerShare || 0)).toLocaleString()}</div>
-                      <div className="text-indigo-400 text-xs text-opacity-80">${Math.floor(stock.shares * (stock.expectedDividendPerShare || 0) * ((stock.dividendRatio54C || 0) / 100)).toLocaleString()}</div>
+                      <div className="text-indigo-600 dark:text-indigo-400 font-bold">
+                        ${Math.floor(stock.shares * (stock.expectedDividendPerShare || 0)).toLocaleString()} {isUsd ? 'USD' : ''}
+                      </div>
+                      {!isUsd && (
+                        <div className="text-indigo-400 text-xs text-opacity-80">${Math.floor(stock.shares * (stock.expectedDividendPerShare || 0) * ((stock.dividendRatio54C || 0) / 100)).toLocaleString()}</div>
+                      )}
                     </div>
                   </div>
                 )}
@@ -4948,7 +5380,81 @@ const StockPage = ({ user, setDeleteTarget }: { user: User, setDeleteTarget: (ta
             </div>
           );
         })}
+        {filteredFunds.map(fund => {
+          const profit = fund.currentValue - fund.cost;
+          const computedRoi = fund.cost > 0 ? (profit / fund.cost) * 100 : 0;
+          const displayRoi = fund.roiWithDividend != null ? fund.roiWithDividend : Number(computedRoi.toFixed(2));
+          const displayNav = fund.nav != null && fund.nav > 0
+            ? fund.nav
+            : (fund.units > 0 ? Number((fund.currentValue / fund.units).toFixed(4)) : 0);
+
+          return (
+            <div key={fund.id} className={`bg-white dark:bg-slate-900 p-6 rounded-xl shadow-sm border ${selectedStocks.has(fund.id) ? 'border-amber-500 ring-1 ring-amber-500' : 'border-slate-200 dark:border-slate-800'} relative group tabular-nums`}>
+              <input type="checkbox" checked={selectedStocks.has(fund.id)} onChange={() => toggleStockSelection(fund.id)} className="absolute top-4 left-4" />
+              <button onClick={() => setDeleteTarget({ type: 'funds', id: fund.id, name: fund.name })} className="absolute top-4 right-4 text-slate-300 hover:text-rose-500 md:opacity-0 group-hover:opacity-100 transition-opacity">
+                <Trash2 size={18} />
+              </button>
+              <div className="flex justify-between items-start gap-2 mb-4 ml-6">
+                <div className="min-w-0">
+                  <h3 className="text-base font-bold text-slate-800 dark:text-slate-100 leading-snug">
+                    {fund.code ? `${fund.code} · ` : ''}{fund.name}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    {fund.source || 'FundRich'}
+                    {fund.currency ? ` · ${fund.currency}` : ''}
+                    {fund.statementDate ? ` · 截止 ${fund.statementDate}` : ''}
+                  </p>
+                </div>
+                <div className={`text-right shrink-0 ${profit >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
+                  <p className="text-lg font-bold">{displayRoi >= 0 ? '+' : ''}{displayRoi}%</p>
+                  <p className="text-xs font-medium">{profit >= 0 ? '+' : ''}{Math.floor(profit).toLocaleString()}</p>
+                </div>
+              </div>
+              <div className="space-y-2 pt-4 border-t border-slate-100 dark:border-slate-800">
+                <div className="flex justify-between text-sm">
+                  <span className="text-slate-500 dark:text-slate-400">持有單位數</span>
+                  <span className="text-slate-800 dark:text-slate-100 font-medium">{fund.units.toLocaleString()}</span>
+                </div>
+                <div className="flex justify-between text-sm">
+                  <span className="text-slate-500 dark:text-slate-400">總投資成本</span>
+                  <span className="text-slate-800 dark:text-slate-100 font-medium">${Math.floor(fund.cost).toLocaleString()} TWD</span>
+                </div>
+                <div className="flex justify-between text-sm">
+                  <span className="text-indigo-500 dark:text-indigo-400 font-medium">最新淨值{fund.navDate ? ` (${fund.navDate})` : ''}</span>
+                  <span className="text-indigo-600 dark:text-indigo-400 font-bold">{displayNav}{fund.currency && fund.currency !== '台幣' ? ` ${fund.currency}` : ''}</span>
+                </div>
+                <div className="flex justify-between text-sm border-t border-slate-50 dark:border-slate-800 pt-1 mt-1">
+                  <span className="text-slate-500 dark:text-slate-400">台幣約當市值</span>
+                  <span className="text-slate-800 dark:text-slate-100 font-bold">${Math.floor(fund.currentValue).toLocaleString()} TWD</span>
+                </div>
+                {(fund.accumulatedDividend || 0) > 0 && (
+                  <div className="flex justify-between text-sm pt-1 border-t border-slate-50 dark:border-slate-800 border-dashed">
+                    <span className="text-slate-500 dark:text-slate-400">累計配息</span>
+                    <span className="text-indigo-600 dark:text-indigo-400 font-bold">${Math.round(fund.accumulatedDividend || 0).toLocaleString()} TWD</span>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })}
       </div>
+
+      <FundStatementModal
+        isOpen={isFundStatementModalOpen}
+        onClose={() => setIsFundStatementModalOpen(false)}
+        user={user}
+        existingFunds={funds}
+        onSuccess={(msg) => showToast?.(msg)}
+      />
+
+      <FirstradeStatementModal
+        isOpen={isFirstradeModalOpen}
+        onClose={() => setIsFirstradeModalOpen(false)}
+        user={user}
+        existingStocks={stocks}
+        usdRate={usdRate}
+        onSuccess={(msg) => showToast?.(msg)}
+      />
 
       <InvestmentAnalysisModal 
         isOpen={isAnalysisModalOpen} 
@@ -9097,6 +9603,7 @@ export default function App() {
       if (authUser) {
         setUser(authUser);
       } else {
+        clearGmailAccessToken();
         setUser({ uid: 'default-user', email: 'guest@example.com' });
       }
       setLoading(false);
@@ -9198,7 +9705,12 @@ export default function App() {
     setLoginError('');
     try {
       const provider = new GoogleAuthProvider();
-      await signInWithPopup(auth, provider);
+      GMAIL_SCOPES.forEach(scope => provider.addScope(scope));
+      const result = await signInWithPopup(auth, provider);
+      const credential = GoogleAuthProvider.credentialFromResult(result);
+      if (credential?.accessToken) {
+        setGmailAccessToken(credential.accessToken);
+      }
       setShowLoginModal(false);
       showToast('Google 帳號登入成功');
     } catch (error: any) {
@@ -9263,10 +9775,10 @@ export default function App() {
     const pageProps = { user, setDeleteTarget };
     switch (activeTab) {
       case 'dashboard': return <DashboardPage user={user} summary={summary} />;
-      case 'salary': return <SalaryPage {...pageProps} />;
-      case 'credit-cards': return <CreditCardPage {...pageProps} />;
+      case 'salary': return <SalaryPage {...pageProps} showToast={showToast} />;
+      case 'credit-cards': return <CreditCardPage {...pageProps} showToast={showToast} />;
       case 'banks': return <BankPage {...pageProps} />;
-      case 'stocks': return <StockPage {...pageProps} />;
+      case 'stocks': return <StockPage {...pageProps} showToast={showToast} />;
       case 'insurance': return <InsurancePage {...pageProps} showToast={showToast} />;
       case 'budget': return <BudgetPage {...pageProps} showToast={showToast} />;
       case 'tax': return <TaxPage {...pageProps} />;
@@ -9407,7 +9919,7 @@ export default function App() {
                   {isGuest ? '訪客預覽模式' : user.email}
                 </p>
                 {!isGuest ? (
-                  <button onClick={() => signOut(auth)} className="text-slate-400 hover:text-rose-500 transition-colors p-1" title="登出">
+                  <button onClick={() => { clearGmailAccessToken(); signOut(auth); }} className="text-slate-400 hover:text-rose-500 transition-colors p-1" title="登出">
                     <LogOut size={16} />
                   </button>
                 ) : (

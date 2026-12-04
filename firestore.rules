@@ -39,6 +39,11 @@ service cloud.firestore {
       allow read: if true;
       allow write: if true;
     }
+
+    match /creditCardTransactions/{id} {
+      allow read: if true;
+      allow write: if true;
+    }
     
     match /bankAccounts/{id} {
       allow read: if true;

@@ -41,6 +41,39 @@
       },
       "required": ["uid", "name", "bank"]
     },
+    "CreditCardBill": {
+      "title": "CreditCardBill",
+      "description": "Monthly credit card statement bill summary",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Owner UID" },
+        "cardId": { "type": "string", "description": "Referenced credit card ID" },
+        "month": { "type": "string", "description": "Statement month (YYYY-MM)" },
+        "amount": { "type": "number", "description": "Statement amount due" },
+        "isPaid": { "type": "boolean", "description": "Whether the bill is paid" }
+      },
+      "required": ["uid", "cardId", "month", "amount"]
+    },
+    "CreditCardTransaction": {
+      "title": "CreditCardTransaction",
+      "description": "Individual itemized spending line from a credit card statement or manual entry",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Owner UID" },
+        "cardId": { "type": "string", "description": "Referenced credit card ID" },
+        "bankName": { "type": "string", "description": "Issuing bank name" },
+        "statementMonth": { "type": "string", "description": "Statement month (YYYY-MM)" },
+        "txDate": { "type": "string", "description": "Transaction date (YYYY-MM-DD)" },
+        "merchant": { "type": "string", "description": "Merchant or spending description" },
+        "category": { "type": "string", "description": "Spending category" },
+        "amount": { "type": "number", "description": "Transaction amount in TWD" },
+        "currency": { "type": "string", "description": "Currency code" },
+        "note": { "type": "string", "description": "Optional note" },
+        "source": { "type": "string", "enum": ["gmail", "manual", "pdf"], "description": "Entry source" },
+        "sourceMessageId": { "type": "string", "description": "Gmail message ID if imported" }
+      },
+      "required": ["uid", "cardId", "statementMonth", "txDate", "merchant", "category", "amount"]
+    },
     "BankAccount": {
       "title": "BankAccount",
       "description": "Bank account information",
@@ -60,10 +93,21 @@
       "type": "object",
       "properties": {
         "uid": { "type": "string", "description": "The user ID of the owner" },
+        "code": { "type": "string", "description": "Fund code (e.g. A09003)" },
         "name": { "type": "string", "description": "Fund name" },
-        "cost": { "type": "number", "description": "Total cost" },
-        "currentValue": { "type": "number", "description": "Current market value" },
-        "units": { "type": "number", "description": "Number of units" }
+        "cost": { "type": "number", "description": "Total cost in TWD" },
+        "currentValue": { "type": "number", "description": "Current market value in TWD" },
+        "units": { "type": "number", "description": "Number of units" },
+        "source": { "type": "string", "description": "Platform source (e.g. FundRich)" },
+        "currency": { "type": "string", "description": "Pricing currency (e.g. 台幣, 美元, 歐元)" },
+        "nav": { "type": "number", "description": "Latest net asset value" },
+        "navDate": { "type": "string", "description": "NAV date (YYYY/MM/DD)" },
+        "exchangeRate": { "type": "number", "description": "Reference exchange rate to TWD" },
+        "originalValue": { "type": "number", "description": "Market value in original currency" },
+        "originalCost": { "type": "number", "description": "Cost in original currency" },
+        "roiWithDividend": { "type": "number", "description": "Total return including dividends (%)" },
+        "accumulatedDividend": { "type": "number", "description": "Accumulated dividend payout in TWD" },
+        "statementDate": { "type": "string", "description": "Statement cutoff date (YYYY/MM/DD)" }
       },
       "required": ["uid", "name", "cost", "currentValue", "units"]
     },
@@ -77,7 +121,17 @@
         "name": { "type": "string", "description": "Stock name" },
         "shares": { "type": "number", "description": "Number of shares" },
         "averageCost": { "type": "number", "description": "Average cost per share" },
-        "currentPrice": { "type": "number", "description": "Current market price" }
+        "currentPrice": { "type": "number", "description": "Current market price" },
+        "totalCost": { "type": "number", "description": "Total cost basis" },
+        "totalValue": { "type": "number", "description": "Total market value" },
+        "source": { "type": "string", "description": "Broker source (e.g. Cathay, Firstrade)" },
+        "expectedDividendPerShare": { "type": "number", "description": "Expected annual dividend per share" },
+        "dividendRatio54C": { "type": "number", "description": "Domestic 54C dividend percentage" },
+        "dividendFrequency": { "type": "string", "description": "Dividend payout frequency" },
+        "statementDate": { "type": "string", "description": "Statement cutoff date (YYYY/MM/DD)" },
+        "lastPeriodValue": { "type": "number", "description": "Previous statement period market value" },
+        "estAnnualIncome": { "type": "number", "description": "Estimated annual dividend income from statement" },
+        "portfolioWeight": { "type": "number", "description": "Portfolio weight percentage" }
       },
       "required": ["uid", "symbol", "name", "shares", "averageCost", "currentPrice"]
     },
@@ -237,6 +291,10 @@
     "/creditCardBills/{billId}": {
       "schema": "CreditCardBill",
       "description": "Collection of credit card bills"
+    },
+    "/creditCardTransactions/{txId}": {
+      "schema": "CreditCardTransaction",
+      "description": "Collection of itemized credit card spending transactions"
     },
     "/bankAccounts/{accountId}": {
       "schema": "BankAccount",
